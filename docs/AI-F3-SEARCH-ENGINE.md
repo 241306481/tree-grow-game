@@ -8,7 +8,7 @@
 
 ### SearchEngine
 
-`js/ai/SearchEngine.js` 提供通用搜索内核：
+`static/js/ai/SearchEngine.js` 提供通用搜索内核：
 
 - Minimax 最大化/最小化交替。
 - Alpha-Beta 剪枝。

@@ -1,19 +1,19 @@
 # Stage F0 — AI 架构审查与性能基线
 
-状态：F0 技术审查完成；运行时基准由 CI 工作流持续采集。本文描述审查时 `main` 的真实实现，不代表后续阶段已实现。
+状态：F0 技术审查完成；运行时基准可通过 `npm run benchmark:ai` 采集。本文描述审查时 `main` 的真实实现，不代表后续阶段已实现。
 
 ## 1. 审查范围与基线版本
 
 审查基于 `main` 分支以下文件：
 
-- `js/ai/AIController.js`
-- `js/ai/AIWorker.js`
-- `js/game/GameState.js`
-- `js/game/RuleEngine.js`
-- `js/game/CombatResolver.js`
-- `js/ai/AIController.test.js`
-- `js/main.js`
-- `package.json` 与 CI 工作流
+- `static/js/ai/AIController.js`
+- `static/js/ai/AIWorker.js`
+- `static/js/game/GameState.js`
+- `static/js/game/RuleEngine.js`
+- `static/js/game/CombatResolver.js`
+- `test/unit-ai-controller.test.js`
+- `static/js/main.js`
+- `package.json` 与基准脚本
 
 ## 2. 当前实现事实
 
@@ -39,7 +39,7 @@
 
 ## 3. 当前测试覆盖
 
-`js/ai/AIController.test.js` 当前覆盖：
+`test/unit-ai-controller.test.js` 当前覆盖：
 
 - 从快照恢复并返回合法行动。
 - 根节点首次生长可使用非直接邻接目标。

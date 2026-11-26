@@ -1,6 +1,6 @@
 import { performance } from 'node:perf_hooks';
-import { GameState } from '../js/game/GameState.js';
-import { AIController } from '../js/ai/AIController.js';
+import { GameState } from '../static/js/game/GameState.js';
+import { AIController } from '../static/js/ai/AIController.js';
 
 const AREA_COUNT = 50;
 const ITERATIONS = 40;

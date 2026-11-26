@@ -4,17 +4,25 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1",
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "lan": "node server.js",
     "test": "node --test",
-    "benchmark:ai": "node scripts/benchmark-ai.js",
-    "verify:pages": "node scripts/verify-pages-build.js"
+    "benchmark:ai": "node scripts/benchmark-ai.js"
   },
   "dependencies": {
-    "d3-delaunay": "^6.0.4"
+    "ws": "^8.23.0"
   },
-  "devDependencies": {
-    "vite": "^6.4.1"
-  }
+  "description": "**生长树：图论（Growth Tree: Graph Theory）** 是一款以图论拓扑和树形扩张为核心的浏览器策略游戏。玩家在随机生成的区域地图上建立根节点，通过持续生长枝条扩张势力，并利用节点之间的树形结构进行进攻、防守与战斗。",
+  "main": "server.js",
+  "directories": {
+    "doc": "docs",
+    "test": "test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
 }

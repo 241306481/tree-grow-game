@@ -1,10 +1,10 @@
 # Third-party notices
 
-This file records the direct dependencies declared in package.json and the known runtime dependencies of d3-delaunay. It is not a complete inventory of every transitive package: the repository currently has no committed package-lock.json, so the exact resolved dependency tree is not pinned here. Each dependency remains under its own license; this project does not relicense third-party code under GPL.
+This file records the direct dependencies declared in package.json and the third-party code bundled into the static frontend. It is not a complete inventory of every transitive package. Each dependency remains under its own license; this project does not relicense third-party code under GPL.
 
-## Direct dependency: d3-delaunay
+## Bundled dependency: d3-delaunay
 
-- Declared version range: ^6.0.4
+- Bundled file: `static/vendor/d3-delaunay.mjs`
 - License: ISC
 - Upstream: https://github.com/d3/d3-delaunay
 
@@ -24,15 +24,15 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 
 
-## Direct dependency: Vite
+## Direct dependency: ws
 
-- Declared version range: ^6.4.1
+- Declared version range: ^8.23.0
 - License: MIT
-- Upstream: https://github.com/vitejs/vite
+- Upstream: https://github.com/websockets/ws
 
 MIT License
 
-Copyright (c) 2019-present, VoidZero Inc. and Vite contributors
+Copyright (c) 2011 Einar Otto Stangvik
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -108,4 +108,4 @@ For more information, please refer to <http://unlicense.org>
 
 ## Audit limitation
 
-The ranges above come from package.json; they are not exact installed versions. Vite's transitive dependency tree has not been fully enumerated in this file. Before treating this notice as a complete software bill of materials, generate and commit a lockfile, then scan the complete production and development dependency trees and add all required notices.
+The ranges above come from package.json; they are not exact installed versions. The bundled d3-delaunay build may include additional transitive code; its upstream license notices are recorded above. Before treating this notice as a complete software bill of materials, scan the committed lockfile and bundled files and add all required notices.

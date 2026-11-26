@@ -1,0 +1,5 @@
+.setup-map-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:18px 0}
+.setup-map-grid .setup-field{margin:0}
+.setup-number-input{width:100%;height:46px;padding:0 12px;border:1px solid rgba(174,199,204,.2);border-radius:7px;color:#e5eeee;background:#172533}
+.setup-number-input:focus{outline:2px solid #65cbb0;outline-offset:2px}
+[data-theme="light"] .setup-number-input{color:#20383b;background:#fff;border-color:rgba(39,76,74,.2)}

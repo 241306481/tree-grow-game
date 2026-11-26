@@ -1,0 +1,273 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script>try{var savedTheme=localStorage.getItem('treeGrow:theme');if(savedTheme==='light'||savedTheme==='dark')document.documentElement.dataset.theme=savedTheme;}catch(error){}</script>
+<meta name="theme-color" content="#101722"><title>生长树：图论</title>
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<button id="theme-toggle" class="theme-toggle" type="button" aria-label="切换到浅色模式">浅色模式</button>
+<main id="app">
+<section id="menu-screen" class="app-screen menu-screen">
+<div class="menu-orbit menu-orbit-one" aria-hidden="true"></div><div class="menu-orbit menu-orbit-two" aria-hidden="true"></div>
+<div class="menu-content">
+<div class="game-mark" aria-hidden="true"><span></span><span></span><span></span><i></i></div>
+<p class="eyebrow">A GRAPH-BASED TERRITORY STRATEGY GAME</p>
+<h1>生长树<span>：图论</span></h1>
+<p class="menu-subtitle">生长你的树，连接你的领地，寻找对手结构中的弱点。</p>
+<nav class="menu-actions" aria-label="主菜单">
+<button id="new-game-btn" class="button button-primary">开始新游戏 <span>→</span></button>
+<button id="lan-menu-btn" class="button button-secondary">局域网联机 <span>⇄</span></button>
+<button id="tutorial-menu-btn" class="button button-secondary">新手教程 <span>↗</span></button>
+<button id="continue-game-btn" class="button button-secondary" disabled>继续游戏</button>
+<button id="replay-menu-btn" class="button button-secondary">对局回放</button>
+<button id="load-menu-btn" class="button button-secondary">读取存档</button>
+<button id="rules-menu-btn" class="button button-text">游戏说明</button>
+</nav>
+<section id="rules-panel" class="rules-panel" hidden>
+<div class="rules-panel-heading"><h2>游戏目标</h2><button id="close-rules-btn" class="icon-button" aria-label="关闭游戏说明">×</button></div>
+<p>通过生长节点扩展树状结构，争夺地图区域，并利用图结构攻击对手。</p>
+<ul><li>进入敌方基地，或摧毁对方全部根节点即可获胜。</li><li>选择己方可生长节点，地图会标出合法目标区域。</li><li>不同节点结构受到攻击时会产生不同战斗结果。</li></ul>
+<p class="rules-note">完整规则请查看仓库中的 GAME-RULES.md。</p>
+</section>
+<p class="menu-footer">TREE GROW · STRATEGY / GRAPH THEORY</p>
+</div></section>
+<section id="tutorial-screen" class="tutorial-screen" hidden>
+<header class="tutorial-header">
+<div><p class="eyebrow">INTERACTIVE TUTORIAL</p><h1>从零学会生长树</h1></div>
+<div class="tutorial-header-actions"><span id="tutorial-progress">第 1 / 10 节</span><button id="tutorial-exit" class="toolbar-button">退出教程</button></div>
+</header>
+<div class="tutorial-layout">
+<div id="tutorial-canvas-container" class="tutorial-canvas-container">
+<canvas id="tutorialCanvas" width="1800" height="1200" aria-label="交互式教程地图"></canvas>
+</div>
+<aside class="tutorial-card">
+<p id="tutorial-chapter" class="tutorial-chapter"></p>
+<h2 id="tutorial-title"></h2>
+<p id="tutorial-body" class="tutorial-body"></p>
+<div class="tutorial-task"><strong>现在请这样做</strong><p id="tutorial-instruction"></p></div>
+<p id="tutorial-feedback" class="tutorial-feedback" role="status" aria-live="polite"></p>
+<div class="tutorial-actions"><button id="tutorial-reset" class="button button-secondary">从头开始</button><button id="tutorial-retry" class="button button-secondary" hidden>重试本节</button><button id="tutorial-next" class="button button-primary">继续 →</button></div>
+</aside>
+</div>
+</section>
+<section id="setup-screen" class="app-screen setup-screen" hidden>
+<div class="setup-card">
+<button id="back-to-menu-btn" class="back-link">← 返回主菜单</button>
+<p class="eyebrow">NEW MATCH</p><h1>对局配置</h1><p class="setup-description">选择对战方式，配置完成后进入地图。</p>
+<div class="setup-player-count"><div class="setup-field"><label for="player-count-select">玩家数量</label><select id="player-count-select"><option value="2" selected>2 方</option><option value="3">3 方</option><option value="4">4 方</option><option value="5">5 方</option><option value="6">6 方</option><option value="7">7 方</option><option value="8">8 方</option></select></div><div class="setup-field"><label for="team-mode-select">对战模式</label><select id="team-mode-select"><option value="ffa" selected>自由混战</option><option value="teams">组队对抗（A/B 队）</option></select></div></div>
+<div id="setup-fixed-players">
+<div class="setup-extra-row" data-player-id="red"><div class="setup-field"><label for="red-controller-select">红方控制</label><select id="red-controller-select"><option value="human" selected>人工</option><option value="ai">AI</option></select></div><div class="setup-field" id="red-difficulty-group" hidden><label for="red-difficulty-select">红方 AI 难度</label><select id="red-difficulty-select"><option value="easy">简单</option><option value="medium" selected>普通</option><option value="hard">困难</option><option value="expert">专家</option></select></div></div>
+<div class="setup-extra-row" data-player-id="blue"><div class="setup-field"><label for="blue-controller-select">蓝方控制</label><select id="blue-controller-select"><option value="human" selected>人工</option><option value="ai">AI</option></select></div><div class="setup-field" id="blue-difficulty-group" hidden><label for="blue-difficulty-select">蓝方 AI 难度</label><select id="blue-difficulty-select"><option value="easy">简单</option><option value="medium" selected>普通</option><option value="hard">困难</option><option value="expert">专家</option></select></div></div>
+</div>
+<div id="setup-extra-players"></div>
+<div class="setup-field"><label for="advance-mode-select">回合推进</label><select id="advance-mode-select"><option value="auto" selected>自动进入下一回合</option><option value="manual">按按钮进入下一回合</option></select></div>
+<label class="setup-checkbox-label"><input id="allow-rejoin" type="checkbox"> 阵亡方重新加入（没有根区域时在空区域重生）</label>
+<div class="setup-map-grid">
+<div class="setup-field"><label for="map-aspect-select">地图比例</label><select id="map-aspect-select"><option value="16:9">16:9 宽屏</option><option value="3:2" selected>3:2 标准</option><option value="4:3">4:3 经典</option><option value="1:1">1:1 方形</option><option value="3:4">3:4 纵向</option><option value="9:16">9:16 竖屏</option><option value="custom">自定义尺寸</option></select></div>
+<div class="setup-field"><label for="map-area-count-input">区域数量</label><input id="map-area-count-input" class="setup-number-input" type="number" min="10" max="300" step="10" value="50"></div>
+<div class="setup-field"><label for="map-width-input">地图宽度</label><input id="map-width-input" class="setup-number-input" type="number" min="900" step="100" value="1800"></div>
+<div class="setup-field"><label for="map-height-input">地图高度</label><input id="map-height-input" class="setup-number-input" type="number" min="600" step="100" value="1200"></div>
+<div class="setup-field"><label for="map-seed-input">随机种子</label><input id="map-seed-input" class="setup-number-input" type="number" min="0" max="4294967295" step="1" placeholder="留空随机"></div>
+</div>
+<div class="setup-note"><span class="status-dot"></span> 各玩家的控制与 AI 难度配置方式一致，并可在对局中随时切换。基地按顺序选择，根区域之间至少间隔 4 步。组队模式下可选择队友节点作为生长起点，可借队友区域延伸根节点第一枝，并可从已分叉的队友基地继续协防生长；但不能进入队友已占区域。地图可用比例预设，也可选择“自定义尺寸”直接填写宽高。</div>
+<button id="start-game-btn" class="button button-primary setup-start">创建对局 <span>→</span></button>
+</div></section>
+<section id="lan-screen" class="app-screen lan-screen" hidden>
+<div class="lan-shell">
+<button id="lan-back-btn" class="back-link">← 返回主菜单</button>
+<p class="eyebrow">LOCAL NETWORK</p><h1>局域网联机</h1>
+<p class="lan-description">先选择创建房间或加入房间，再填写对应信息。支持 2–8 名玩家，房主可配置地图、组队和 AI 席位；组队模式支持队友区域借路与共享基地协防。</p>
+<div id="lan-status" class="lan-status" role="status" aria-live="polite">请选择创建房间或加入房间。</div>
+<div id="lan-mode-chooser" class="lan-mode-chooser">
+<button id="lan-choose-create" class="lan-mode-option" type="button"><span>01</span><strong>创建房间</strong><small>作为房主配置地图、AI 与对局规则</small></button>
+<button id="lan-choose-join" class="lan-mode-option" type="button"><span>02</span><strong>加入房间</strong><small>输入房间号或从公开列表加入</small></button>
+</div>
+<button id="lan-mode-back-btn" class="back-link lan-panel-back" type="button" hidden>← 重新选择创建 / 加入</button>
+<div id="lan-create-panel" class="lan-grid lan-grid-single" hidden>
+<section class="lan-card">
+<div class="lan-card-heading"><span>01</span><h2>创建房间</h2></div>
+<p>公开房间会出现在大厅列表；私有房间只有拿到 5 位房间号的人才能加入。</p>
+<label class="lan-input-label" for="lan-room-name">房间名称</label>
+<input id="lan-room-name" class="lan-text-input" type="text" maxlength="24" autocomplete="off" placeholder="例如 周末对战">
+<label class="lan-input-label" for="lan-visibility-select">可见性</label>
+<select id="lan-visibility-select" class="lan-select">
+<option value="private" selected>私有（仅房间号加入）</option>
+<option value="public">公开（大厅列表可见）</option>
+</select>
+<label class="lan-input-label" for="lan-max-players">最大玩家数</label>
+<select id="lan-max-players" class="lan-select">
+<option value="2" selected>2 人</option>
+<option value="3">3 人</option>
+<option value="4">4 人</option>
+<option value="5">5 人</option>
+<option value="6">6 人</option>
+<option value="7">7 人</option>
+<option value="8">8 人</option>
+</select>
+<label class="lan-input-label" for="lan-team-mode-select">对战模式</label>
+<select id="lan-team-mode-select" class="lan-select">
+<option value="ffa" selected>自由混战</option>
+<option value="teams">组队对抗（A/B 队）</option>
+</select>
+<label class="lan-input-label" for="lan-map-aspect-select">地图比例</label>
+<select id="lan-map-aspect-select" class="lan-select">
+<option value="16:9">16:9 宽屏</option>
+<option value="3:2" selected>3:2 标准</option>
+<option value="4:3">4:3 经典</option>
+<option value="1:1">1:1 方形</option>
+<option value="3:4">3:4 纵向</option>
+<option value="9:16">9:16 竖屏</option>
+<option value="custom">自定义尺寸</option>
+</select>
+<label class="lan-input-label" for="lan-map-area-count-input">区域数量</label>
+<input id="lan-map-area-count-input" class="lan-text-input" type="number" min="10" max="300" step="10" value="50" inputmode="numeric">
+<label class="lan-input-label" for="lan-map-seed-input">随机种子</label>
+<input id="lan-map-seed-input" class="lan-text-input" type="number" min="0" max="4294967295" step="1" placeholder="留空随机" inputmode="numeric">
+<label class="lan-input-label" for="lan-map-width-input">地图宽度</label>
+<input id="lan-map-width-input" class="lan-text-input" type="number" min="900" step="100" value="1800" inputmode="numeric">
+<label class="lan-input-label" for="lan-map-height-input">地图高度</label>
+<input id="lan-map-height-input" class="lan-text-input" type="number" min="600" step="100" value="1200" inputmode="numeric">
+<label class="lan-input-label" for="lan-ai-difficulty">AI 难度</label>
+<select id="lan-ai-difficulty" class="lan-select">
+<option value="easy">简单</option>
+<option value="medium" selected>普通</option>
+<option value="hard">困难</option>
+<option value="expert">专家</option>
+</select>
+<label class="lan-checkbox-label"><input id="lan-ai-fill" type="checkbox"> 开局时空位由 AI 补足</label>
+<label class="lan-checkbox-label"><input id="lan-allow-rejoin" type="checkbox"> 阵亡方自动重新加入</label>
+<div class="lan-ai-seat-controls">
+<label class="lan-input-label" for="lan-ai-side-select">添加 AI 到指定方</label>
+<select id="lan-ai-side-select" class="lan-select" aria-label="选择要添加 AI 的阵营"></select>
+<div class="lan-ai-seat-buttons">
+<button id="lan-add-ai-btn" class="button button-secondary" type="button">添加 AI</button>
+<button id="lan-remove-ai-btn" class="button button-secondary" type="button">移除 AI</button>
+</div>
+<div id="lan-ai-seat-list" class="lan-ai-seat-list"></div>
+</div>
+<button id="lan-create-btn" class="button button-primary" type="button">创建房间</button>
+<div id="lan-room-panel" class="lan-room-panel" hidden>
+<small id="lan-room-visibility">私有房间</small><strong id="lan-room-code">-----</strong><span id="lan-host-state">等待玩家加入…</span><button id="lan-start-btn" class="button button-primary" type="button" hidden>开始对局</button>
+</div>
+</section>
+</div>
+<div id="lan-join-panel" class="lan-grid lan-grid-single" hidden>
+<section class="lan-card">
+<div class="lan-card-heading"><span>02</span><h2>加入房间</h2></div>
+<p>公开房间可从下方列表直接加入；私有房间请输入房主提供的 5 位房间号。</p>
+<label class="lan-input-label" for="lan-room-input">房间号</label>
+<input id="lan-room-input" class="lan-room-input" type="text" maxlength="5" autocomplete="off" spellcheck="false" placeholder="例如 A7K2M">
+<button id="lan-join-btn" class="button button-secondary" type="button">加入房间</button>
+</section>
+<section class="lan-card lan-lobby-card">
+<div class="lan-card-heading"><span>03</span><h2>公开房间</h2><button id="lan-refresh-btn" class="lan-refresh-btn" type="button">刷新</button></div>
+<p>只显示公开房间。私有房间不会出现在列表中，也不会泄露房间号。</p>
+<div id="lan-room-list" class="lan-room-list" hidden></div>
+<p id="lan-room-list-empty" class="lan-room-list-empty">暂无公开房间，创建一个并选择“公开”吧。</p>
+</section>
+</div>
+<p class="lan-note">联机服务已随网页一同启动。房主运行 <code>npm start -- --host 0.0.0.0 --port 18000</code>，其他玩家打开终端显示的局域网地址即可。若无法连接，请允许 Windows 防火墙访问该端口。</p>
+</div>
+</section>
+<section id="game-screen" class="game-screen" hidden>
+<header id="ui-header" class="game-header">
+<div class="game-brand"><span class="brand-symbol">枝</span><div><strong>生长树：图论</strong><small>STRATEGY MATCH</small></div></div>
+<div id="game-status-area"><div class="status-row"><div class="live-controls" aria-label="实时对战设置"><label class="live-control">红方<select id="live-red-controller" aria-label="红方控制"><option value="human">人工</option><option value="ai">AI</option></select></label><label class="live-control">红方难度<select id="live-red-difficulty-select" aria-label="红方 AI 难度"><option value="easy">简单</option><option value="medium" selected>普通</option><option value="hard">困难</option><option value="expert">专家</option></select></label><label class="live-control">蓝方<select id="live-blue-controller" aria-label="蓝方控制"><option value="human">人工</option><option value="ai">AI</option></select></label><label class="live-control">蓝方难度<select id="live-blue-difficulty-select" aria-label="蓝方 AI 难度"><option value="easy">简单</option><option value="medium" selected>普通</option><option value="hard">困难</option><option value="expert">专家</option></select></label><span id="extra-live-controls" class="extra-live-controls"></span><label class="live-control">推进<select id="live-advance-mode-select" aria-label="回合推进方式"><option value="auto" selected>自动</option><option value="manual">手动</option></select></label></div><span class="status-chip" id="mode-indicator">双人对战</span><span class="status-chip" id="map-seed-chip" hidden>种子 --</span><span class="status-chip red-chip">红方节点 <strong id="red-node-count">0</strong></span><span class="status-chip blue-chip">蓝方节点 <strong id="blue-node-count">0</strong></span><span id="extra-player-chips"></span><div id="game-ai-manager" class="game-ai-manager" hidden><span class="game-ai-manager-label">AI 席位</span><select id="game-ai-side-select" class="game-ai-side-select" aria-label="选择要加入或剔除的 AI 阵营"></select><button id="game-add-ai-btn" class="game-ai-action" type="button">加入</button><button id="game-remove-ai-btn" class="game-ai-action" type="button">剔除</button></div></div><div class="turn-controls"><div id="turnIndicator">准备开局</div><div class="audio-controls" aria-label="音效设置"><button id="audio-mute-btn" class="toolbar-button audio-mute-button" type="button" aria-pressed="false">音效：开</button><label class="audio-volume-label" for="audio-volume">音量</label><input id="audio-volume" class="audio-volume" type="range" min="0" max="1" step="0.05" value="0.32" aria-label="音效音量"></div><button id="pauseBtn" class="toolbar-button" disabled>暂停</button><button id="saveBtn" class="toolbar-button">保存</button><button id="loadBtn" class="toolbar-button">读档</button><button id="rejoin-btn" class="toolbar-button" type="button" hidden>重入阵亡方</button><button id="restartBtn" class="toolbar-button">重开</button><button id="menuBtn" class="toolbar-button">主菜单</button><button id="undo-red-btn" class="toolbar-button undo-button" type="button" hidden>红方悔棋</button><button id="undo-blue-btn" class="toolbar-button undo-button" type="button" hidden>蓝方悔棋</button><button id="undo-player-btn" class="toolbar-button undo-button" type="button" hidden>悔棋</button><button id="endTurn" class="toolbar-button toolbar-primary" disabled>跳过回合</button></div></div>
+</header>
+<div class="game-stage"><div class="stage-caption"><span class="stage-indicator"></span><span id="stage-caption-text">基地部署</span><span class="stage-caption-note">默认完整显示 · 可缩放查看细节</span><div class="map-zoom-controls"><button id="viewport-mode-btn" class="zoom-button viewport-mode-button" type="button" aria-pressed="false">解锁地图</button><button id="zoom-out-btn" class="zoom-button" aria-label="缩小地图">−</button><span id="zoom-level" class="zoom-level">100%</span><button id="zoom-in-btn" class="zoom-button" aria-label="放大地图">+</button><button id="fit-map-btn" class="zoom-button fit-button">适应窗口</button><button id="reset-viewport-btn" class="zoom-button fit-button" type="button">恢复默认</button></div></div><div id="canvas-container" data-viewport-mode="locked"><span id="viewport-mode-hint" class="viewport-mode-hint">锁定状态：点击地图进行游戏操作</span>
+<span id="fullscreen-tip" class="fullscreen-tip" role="status">建议按 F11 进入全屏模式，以获得更大的地图视野和更好的游戏体验。</span><canvas id="gameCanvas" width="1800" height="1200" aria-label="生长树对局地图，地图已锁定，可进行游戏操作"></canvas></div><div class="game-footer" aria-label="对局信息面板">
+<section class="info-slot info-slot-ai" aria-label="AI 行动分析">
+<div class="info-slot-heading">AI 行动分析</div>
+<div class="info-slot-content"><p class="slot-empty-state">等待 AI 决策信息</p>
+<section id="ai-explanation" class="ai-explanation" aria-live="polite" hidden><div class="ai-explanation-heading"><span>决策依据</span><strong>AI 分析</strong></div><p id="ai-explanation-summary"></p><ul id="ai-explanation-details"></ul><small id="ai-explanation-stats"></small></section></div>
+</section>
+<section class="info-slot info-slot-combat" aria-label="战斗解析">
+<div class="info-slot-heading">战斗解析</div>
+<div class="info-slot-content"><p class="slot-empty-state">最近战斗结果将在此显示</p>
+<section id="combat-explanation" class="combat-explanation" aria-live="polite" hidden><div class="combat-explanation-heading"><span>最近战斗 · 规则解析</span><strong id="combat-explanation-title"></strong></div><p id="combat-explanation-detail"></p><small id="combat-explanation-meta"></small></section></div>
+</section>
+<section class="info-slot info-slot-status" aria-label="即时反馈">
+<div class="info-slot-heading">即时反馈</div>
+<div class="info-slot-content status-slot-content"><p id="game-hint" class="game-hint">点击地图区域，为红方选择基地。</p><div id="action-feedback" class="action-feedback" role="status" aria-live="polite" hidden></div><div class="node-legend" aria-label="节点图例"><span><i class="legend-dot red"></i>红方</span><span><i class="legend-dot blue"></i>蓝方</span><span><i class="legend-ring branch"></i>分叉</span><span><i class="legend-ring fortress"></i>堡垒</span><span><i class="legend-ring frozen"></i>冻结</span></div></div>
+</section>
+</div></div>
+</section>
+<section id="result-screen" class="app-screen result-screen" hidden>
+<div class="result-shell">
+<header class="result-hero"><p class="eyebrow">MATCH COMPLETE</p><h1 id="result-title">对局结束</h1><p id="result-subtitle" class="result-subtitle"></p><div id="result-meta" class="result-meta"></div></header>
+<section class="result-panel result-overview-panel"><div class="result-section-heading"><h2>对局概览</h2><span>Match Overview</span></div><div id="result-overview" class="result-overview"></div></section>
+<section class="result-panel"><div class="result-section-heading"><h2>战略表现</h2><span>Strategic Performance</span></div><div id="result-strategy" class="result-comparison"></div></section>
+<section class="result-panel"><div class="result-section-heading"><h2>战斗表现</h2><span>Combat Performance</span></div><div id="result-combat" class="result-comparison"></div></section>
+<section class="result-panel"><div class="result-section-heading"><h2>关键事件</h2><span>最多展示 5 条</span></div><ol id="result-events" class="result-events"></ol><p id="result-events-empty" class="result-empty" hidden>本局没有记录到关键事件。</p></section>
+<footer class="result-actions"><button id="result-save-btn" class="button button-secondary">保存对局存档</button><button id="result-undo-red-btn" class="button button-secondary undo-button" type="button" hidden>红方悔棋</button><button id="result-undo-blue-btn" class="button button-secondary undo-button" type="button" hidden>蓝方悔棋</button><button id="result-undo-player-btn" class="button button-secondary undo-button" type="button" hidden>悔棋并继续</button><button id="result-rematch-btn" class="button button-primary">再来一局 <span>↻</span></button><button id="result-menu-btn" class="button button-secondary">返回主菜单</button></footer>
+</div></section>
+<section id="replay-screen" class="replay-screen" hidden>
+<header class="replay-header">
+    <div class="replay-header-brand">
+        <button id="replay-menu-btn-top" class="toolbar-button" type="button">← 主菜单</button>
+        <div><strong>对局回放</strong><small>READ-ONLY MATCH REVIEW</small></div>
+    </div>
+    <div class="replay-header-actions">
+        <span id="replay-file-name">尚未导入存档</span>
+        <button id="replay-import-btn" class="button button-primary" type="button">导入 .sav 存档</button>
+        <input id="replay-file-input" type="file" accept=".sav,.json,application/json" hidden>
+    </div>
+</header>
+<div id="replay-empty" class="replay-empty">
+    <div class="replay-empty-mark">↗</div>
+    <h1>导入一份对局存档</h1>
+    <p>回放模式只读取存档中的棋谱，不会修改正式对局，也不会执行 AI。</p>
+    <button id="replay-empty-import-btn" class="button button-primary" type="button">选择存档文件</button>
+</div>
+<div id="replay-error" class="replay-error" role="alert" hidden></div>
+<div id="replay-content" class="replay-content" hidden>
+    <section class="replay-board-column">
+        <div class="replay-board-heading">
+            <div><strong id="replay-position-title">开局</strong><span id="replay-position-meta">第 0 / 0 步</span></div>
+            <span class="replay-readonly-tag">只读回放</span>
+        </div>
+        <div id="replay-canvas-container" class="replay-canvas-container">
+            <canvas id="replayCanvas" width="1800" height="1200" aria-label="只读对局回放棋盘"></canvas>
+        </div>
+        <div class="replay-control-panel">
+            <div class="replay-transport">
+                <button id="replay-first-btn" class="toolbar-button" type="button" aria-label="回到开局" title="回到开局">|◀</button>
+                <button id="replay-prev-btn" class="toolbar-button" type="button">上一步</button>
+                <button id="replay-play-btn" class="toolbar-button toolbar-primary" type="button">播放</button>
+                <button id="replay-next-btn" class="toolbar-button" type="button">下一步</button>
+                <button id="replay-last-btn" class="toolbar-button" type="button" aria-label="跳到终局" title="跳到终局">▶|</button>
+                <label class="replay-speed-label" for="replay-speed-select">速度</label>
+                <select id="replay-speed-select" class="replay-speed-select">
+                    <option value="0.5">0.5×</option><option value="1" selected>1×</option>
+                    <option value="2">2×</option><option value="4">4×</option>
+                </select>
+            </div>
+            <div class="replay-progress-row">
+                <span id="replay-current-step">0</span>
+                <input id="replay-progress" type="range" min="0" max="0" value="0" step="1" aria-label="回放进度">
+                <span id="replay-total-steps">0</span>
+            </div>
+        </div>
+    </section>
+    <aside class="replay-sidebar">
+        <section class="replay-panel replay-summary-panel">
+            <div class="replay-panel-heading"><h2>对局信息</h2><span id="replay-action-count">0 步</span></div>
+            <div id="replay-metadata" class="replay-metadata"></div>
+            <p id="replay-warning" class="replay-warning" hidden></p>
+        </section>
+        <section class="replay-panel replay-timeline-panel">
+            <div class="replay-panel-heading"><h2>行动记录</h2><span>选择任意步骤</span></div>
+            <ol id="replay-action-list" class="replay-action-list"></ol>
+        </section>
+        <section class="replay-panel replay-detail-panel">
+            <div class="replay-panel-heading"><h2>当前局面</h2><span id="replay-detail-step">开局</span></div>
+            <div id="replay-action-detail" class="replay-action-detail"></div>
+        </section>
+    </aside>
+</div>
+</section>
+</main>
+<script type="module" src="/static/js/main.js"></script>
+</body></html>
