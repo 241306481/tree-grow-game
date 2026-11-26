@@ -1,5 +1,5 @@
-// static/js/core/MapManager.js
-import * as d3 from '../../vendor/d3-delaunay.mjs';
+// js/core/MapManager.js
+import * as d3 from 'd3-delaunay';
 import { createSeededRandom, normalizeMapSeed, randomMapSeed } from './MapSeed.js';
 
 const EPSILON = 1e-6;

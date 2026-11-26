@@ -4,7 +4,7 @@ This file records the direct dependencies declared in package.json and the third
 
 ## Bundled dependency: d3-delaunay
 
-- Bundled file: `static/vendor/d3-delaunay.mjs`
+- Bundled file: `vendor/d3-delaunay.mjs`
 - License: ISC
 - Upstream: https://github.com/d3/d3-delaunay
 

@@ -1,2 +1,0 @@
-/* Match undo controls */
-.undo-button{border-color:rgba(139,211,183,.28);color:#a9d9c4;background:rgba(55,104,88,.18);font-variant-numeric:tabular-nums}.undo-button:hover:not(:disabled){border-color:rgba(139,211,183,.58);background:rgba(55,104,88,.32)}.undo-button:disabled{opacity:.42;cursor:not-allowed}.undo-button[hidden]{display:none!important}@media(max-width:900px){.turn-controls .undo-button{min-height:30px;padding:0 8px;font-size:10px}}

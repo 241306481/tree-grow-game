@@ -1,9 +1,10 @@
-import { isPlayerId, normalizePlayers, teamOf, MAX_PLAYERS } from '../game/PlayerConfig.js';
+﻿import { isPlayerId, normalizePlayers, teamOf, MAX_PLAYERS } from '../game/PlayerConfig.js';
 import { normalizeMapSeed } from '../core/MapSeed.js';
+import { DIFFICULTY_LEVELS } from '../ai/DifficultyProfiles.js';
 
 const CONTROLLERS = new Set(['human', 'ai']);
 const ADVANCE_MODES = new Set(['auto', 'manual']);
-const DIFFICULTIES = new Set(['easy', 'medium', 'hard', 'expert']);
+const DIFFICULTIES = new Set(DIFFICULTY_LEVELS);
 
 function validControllerMap(value) {
     if (!value || typeof value !== 'object') return false;

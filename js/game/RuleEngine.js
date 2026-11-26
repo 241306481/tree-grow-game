@@ -84,7 +84,9 @@ export class RuleEngine {
         const parentIsSharedBase = parentNode.isRoot &&
             parentNode.owner !== gameState.currentTurn &&
             canControlParent;
-        if (parentNode.isRoot && parentNode.childrenIds.length > 0 && !parentIsSharedBase) {
+        if (parentNode.isRoot &&
+            (parentNode.hasUsedRootGrowth || parentNode.childrenIds.length > 0) &&
+            !parentIsSharedBase) {
             return { allowed: false, reason: '根节点只能生长第一根枝条，不能再次分叉' };
         }
         if (!Number.isInteger(childAreaId) || childAreaId < 1) {
@@ -133,7 +135,8 @@ export class RuleEngine {
         if (!path) return { allowed: false, reason: '目标区域与父节点不连通，或所有可用路径均被敌方/己方占据区域阻挡' };
         const distance = path.length - 1;
 
-        const isFirstRootBranch = parentNode.isRoot && parentNode.childrenIds.length === 0;
+        const isFirstRootBranch = parentNode.isRoot &&
+            !parentNode.hasUsedRootGrowth && parentNode.childrenIds.length === 0;
         if (isFirstRootBranch) {
             const friendlyOwners = typeof gameState.getFriendlyOwners === 'function'
                 ? gameState.getFriendlyOwners(parentNode.owner)

@@ -1,4 +1,4 @@
-const SOUND_PRESETS = Object.freeze({
+﻿const SOUND_PRESETS = Object.freeze({
     growth:  [{ frequency: 440, duration: 0.055, offset: 0 }, { frequency: 660, duration: 0.075, offset: 0.045 }],
     combat:  [{ frequency: 220, duration: 0.11, offset: 0 }, { frequency: 165, duration: 0.13, offset: 0.075 }],
     destroy: [{ frequency: 185, duration: 0.12, offset: 0 }, { frequency: 110, duration: 0.16, offset: 0.07 }],

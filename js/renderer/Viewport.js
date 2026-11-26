@@ -1,4 +1,4 @@
-export function calculateCanvasFit(containerWidth, containerHeight, logicalWidth = 1800, logicalHeight = 1200) {
+﻿export function calculateCanvasFit(containerWidth, containerHeight, logicalWidth = 1800, logicalHeight = 1200) {
     for (const [name, value] of Object.entries({ containerWidth, containerHeight, logicalWidth, logicalHeight })) {
         if (!Number.isFinite(value) || value < 0) throw new TypeError(`${name} must be a non-negative finite number`);
     }
@@ -14,7 +14,9 @@ export function clampPanOffset(offset, mapSize, viewportSize) {
     }
     const overflow = Math.max(0, (mapSize - viewportSize) / 2);
     if (overflow === 0) return 0;
-    return Math.max(-overflow, Math.min(overflow, offset));
+    const visibleMargin = Math.min(72, mapSize * 0.12, viewportSize * 0.2);
+    const limit = overflow + visibleMargin;
+    return Math.max(-limit, Math.min(limit, offset));
 }
 
 export function calculateZoomOffset(offset, anchor, currentZoom, nextZoom) {

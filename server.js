@@ -29,20 +29,19 @@ if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) {
     process.exit(1);
 }
 
-const STATIC_DIR = process.env.STATIC_DIR ? path.resolve(process.env.STATIC_DIR) : path.join(ROOT, 'static');
-const TEMPLATE_DIR = process.env.TEMPLATE_DIR ? path.resolve(process.env.TEMPLATE_DIR) : path.join(ROOT, 'templates');
-if (!fs.existsSync(path.join(TEMPLATE_DIR, 'index.html'))) {
-    console.error(`未找到 ${path.join(TEMPLATE_DIR, 'index.html')}。`);
-    process.exit(1);
-}
-if (!fs.existsSync(STATIC_DIR)) {
-    console.error(`未找到静态资源目录 ${STATIC_DIR}。`);
+const WEB_ROOT = process.env.WEB_ROOT
+    ? path.resolve(process.env.WEB_ROOT)
+    : process.env.TEMPLATE_DIR ? path.resolve(process.env.TEMPLATE_DIR) : ROOT;
+const LEGACY_STATIC_DIR = process.env.STATIC_DIR ? path.resolve(process.env.STATIC_DIR) : null;
+if (!fs.existsSync(path.join(WEB_ROOT, 'index.html'))) {
+    console.error(`未找到 ${path.join(WEB_ROOT, 'index.html')}。`);
     process.exit(1);
 }
 
 const server = http.createServer(createStaticHandler({
-    staticDir: STATIC_DIR,
-    templateDir: TEMPLATE_DIR
+    rootDir: WEB_ROOT,
+    staticDir: LEGACY_STATIC_DIR,
+    fallbackToIndex: true
 }));
 setupLanServer(server);
 
@@ -70,7 +69,7 @@ server.listen(PORT, HOST, () => {
     for (const networkAddress of addresses) {
         console.log(`局域网访问：http://${networkAddress}:${actualPort}`);
     }
-    console.log('同一房间内的玩家请使用同一地址；房主创建房间，蓝方输入房间号加入。');
+    console.log('同一房间内的玩家请使用同一地址；房主创建房间，其他玩家输入房间号加入。');
 });
 
 function shutdown() {

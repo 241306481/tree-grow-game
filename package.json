@@ -25,7 +25,7 @@
   "devDependencies": {
     "vite": "^6.4.1"
   },
-  "description": "**生长树：图论（Growth Tree: Graph Theory）** 是一款以图论拓扑和树形扩张为核心的浏览器策略游戏。玩家在随机生成的区域地图上建立根节点，通过持续生长枝条扩张势力，并利用节点之间的树形结构进行进攻、防守与战斗。",
+  "description": "生长树：图论（Growth Tree: Graph Theory）是一款以图论拓扑和树形扩张为核心的浏览器策略游戏，支持 2–8 方本地对战、组队、局域网联机、六档 AI 与回放。",
   "main": "server.js",
   "directories": {
     "doc": "docs",

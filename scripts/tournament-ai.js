@@ -66,7 +66,7 @@ function createMap(seed, areaCount = 50) {
     console.log = () => {};
     try {
         const manager = new MapManager(1800, 1200);
-        manager.generateMap(areaCount, 6);
+        manager.generateMap(areaCount, 6, seed);
         const adjacency = manager.adjacency;
         const areaCenters = manager.areas.map(area => [...area.center]);
 

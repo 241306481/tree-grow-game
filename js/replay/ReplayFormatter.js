@@ -1,9 +1,13 @@
-const SIDE_LABELS = { red: '红方', blue: '蓝方' };
+import { playerLabel } from '../game/PlayerConfig.js';
 
-export function formatReplaySide(side, { mode = 'pvp', playerSide = 'red' } = {}) {
-    const label = SIDE_LABELS[side] || '未知方';
+export function formatReplaySide(side, { mode = 'pvp', controllers = null, playerSide = null } = {}) {
+    const label = playerLabel(side);
     if (mode !== 'pve') return label;
-    return label + (side === playerSide ? ' · 玩家' : ' · AI');
+    const controller = controllers?.[side];
+    if (controller === 'ai') return label + ' · AI';
+    if (controller === 'human') return label + ' · 玩家';
+    if (playerSide) return label + (side === playerSide ? ' · 玩家' : ' · AI');
+    return label;
 }
 
 export function formatReplayAction(action, context = {}) {

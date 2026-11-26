@@ -1,4 +1,5 @@
-import { isPlayerId } from './PlayerConfig.js';
+﻿import { isPlayerId } from './PlayerConfig.js';
+import { DIFFICULTY_LEVELS } from '../ai/DifficultyProfiles.js';
 
 const DEFAULT_SIDES = ['red', 'blue'];
 const empty = () => ({ growthCount: 0, attackCount: 0, successfulAttackCount: 0, destroyedNodes: 0, freezeCount: 0, rootDestroyedCount: 0, maxTreeSize: 0, maxBranching: 0, maxDepth: 0, uniqueAreas: [] });
@@ -9,7 +10,7 @@ export class MatchTracker {
     constructor({ startedAt = Date.now(), mode = 'pvp', difficulty = 'medium', historyIncomplete = false, sides = DEFAULT_SIDES } = {}) {
         const normalizedSides = [...new Set((Array.isArray(sides) ? sides : DEFAULT_SIDES).filter(isPlayerId))];
         if (!Number.isFinite(startedAt) || !['pvp', 'pve'].includes(mode) ||
-            !['easy', 'medium', 'hard', 'expert'].includes(difficulty) || normalizedSides.length < 2) {
+            !DIFFICULTY_LEVELS.includes(difficulty) || normalizedSides.length < 2) {
             throw new TypeError('对局统计初始化参数无效');
         }
         this.startedAt = startedAt; this.endedAt = null; this.mode = mode; this.difficulty = difficulty;
