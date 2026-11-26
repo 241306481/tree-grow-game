@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { GameState } from '../js/game/GameState.js';
 import { MatchHistory } from '../js/game/MatchHistory.js';
 import { ReplaySaveValidator } from '../js/replay/ReplaySaveValidator.js';
+import { DIFFICULTY_LEVELS } from '../js/ai/DifficultyProfiles.js';
 
-function createFixture({ includeHistory = true } = {}) {
+function createFixture({ includeHistory = true, difficulty = 'medium' } = {}) {
     const seeds = Array.from({ length: 50 }, (_, i) => [
         90 + (i % 10) * 170,
         100 + Math.floor(i / 10) * 200
@@ -34,7 +35,7 @@ function createFixture({ includeHistory = true } = {}) {
         gamePhase: 'playing',
         isAIMode: false,
         playerSide: 'red',
-        difficulty: 'medium',
+        difficulty,
         matchTracker: null,
         lastMatchResult: null,
         ...(includeHistory ? { matchHistory: history.toJSON() } : {})
@@ -42,13 +43,13 @@ function createFixture({ includeHistory = true } = {}) {
     return { data, before, after };
 }
 
-test('validates a complete history and returns an isolated normalized save', () => {
+test('validates a complete history and keeps its internal copy isolated from input data', () => {
     const { data } = createFixture();
     const result = ReplaySaveValidator.validate(data);
     assert.equal(result.history.actionCount, 1);
     assert.equal(result.warnings.length, 0);
     assert.equal(result.metadata.redBaseId, 1);
-    result.data.matchHistory.actions.length = 0;
+    result.history.actions.length = 0;
     assert.equal(data.matchHistory.actions.length, 1);
 });
 
@@ -118,4 +119,38 @@ test('rejects a history action recorded for the wrong side to move', () => {
     wrongTurn.matchHistory.initialSnapshot.gameState.currentTurn = 'blue';
     wrongTurn.matchHistory.actions[0].before.gameState.currentTurn = 'blue';
     assert.throws(() => ReplaySaveValidator.validate(wrongTurn), /行动方与行动前回合不一致/);
+});
+
+
+test('validates a long skip-only timeline while reusing the prior validated position', () => {
+    const { data, after } = createFixture();
+    const history = MatchHistory.fromJSON(data.matchHistory);
+    let current = after;
+    for (let i = 0; i < 250; i++) {
+        const side = current.gameState.currentTurn;
+        const next = structuredClone(current);
+        next.gameState.currentTurn = side === 'red' ? 'blue' : 'red';
+        history.recordAction({
+            side,
+            action: { type: 'skip', owner: side },
+            beforeSnapshot: current,
+            afterSnapshot: next,
+            completedAt: 100 + i
+        });
+        current = next;
+    }
+    data.matchHistory = history.toJSON();
+    data.gameState = current.gameState;
+    const result = ReplaySaveValidator.validate(data);
+    assert.equal(result.history.actionCount, 251);
+    assert.equal(result.data.gameState.currentTurn, current.gameState.currentTurn);
+});
+
+
+test('accepts every canonical AI difficulty in replay save metadata', () => {
+    for (const difficulty of DIFFICULTY_LEVELS) {
+        const { data } = createFixture({ difficulty });
+        const result = ReplaySaveValidator.validate(data);
+        assert.equal(result.metadata.difficulty, difficulty);
+    }
 });

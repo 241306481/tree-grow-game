@@ -8,6 +8,7 @@ import { executeGrowthAction } from './game/GrowthActionService.js';
 import { resolveCombat } from './game/CombatResolver.js';
 import { PresentationController } from './presentation/PresentationController.js';
 import { createCombatEvent } from './presentation/CombatEvent.js';
+import { getCombatAnimationDurationMs } from './presentation/AnimationDurations.js';
 import { AudioController } from './presentation/AudioController.js';
 import { MatchTracker } from './game/MatchTracker.js';
 import { MatchHistory } from './game/MatchHistory.js';
@@ -18,8 +19,13 @@ import { getDifficultyLabel, DIFFICULTY_LEVELS } from './ai/DifficultyProfiles.j
 import { TutorialController } from './tutorial/TutorialController.js';
 import { ReplaySession } from './replay/ReplaySession.js';
 import { ReplayController } from './replay/ReplayController.js';
+import { ReplayAnimationController } from './replay/ReplayAnimationController.js';
+import { ReplayAudioScheduler } from './replay/ReplayAudioScheduler.js';
+import { ReplayNavigationState } from './replay/ReplayNavigationState.js';
 import { ReplaySaveValidator } from './replay/ReplaySaveValidator.js';
+import { encodeSaveFile, decodeSaveFile } from './storage/SaveCodec.js';
 import { formatReplayAction, formatReplayEvent } from './replay/ReplayFormatter.js';
+import { computeTimelineWindow } from './replay/ReplayTimelineWindow.js';
 
 // 1. 初始化各模块
 const appState = new AppState();
@@ -36,9 +42,19 @@ const drawer = new CanvasDrawer('gameCanvas');
 const replayDrawer = new CanvasDrawer('replayCanvas');
 let replaySession = null;
 let replayController = null;
+let replayAnimationController = null;
 let replayMapManager = null;
 let replayMapAreas = [];
 let replayMetadata = null;
+let replayImportWorker = null;
+let replayImportRequestId = 0;
+let replayTimelineEntries = [];
+let replayPreviewStep = null;
+let replayDragStartStep = null;
+let replayDragActive = false;
+let replaySeekToken = 0;
+const replayNavigation = new ReplayNavigationState();
+const REPLAY_TIMELINE_ROW_HEIGHT = 44;
 let presentation;
 let hoverAreaId = null;
 let feedbackTimeoutId = null;
@@ -119,6 +135,10 @@ const replayFileName = document.getElementById('replay-file-name');
 const replayEmpty = document.getElementById('replay-empty');
 const replayContent = document.getElementById('replay-content');
 const replayError = document.getElementById('replay-error');
+const replayImportProgress = document.getElementById('replay-import-progress');
+const replayImportProgressBar = document.getElementById('replay-import-progress-bar');
+const replayImportProgressText = document.getElementById('replay-import-progress-text');
+const replayImportCancelBtn = document.getElementById('replay-import-cancel-btn');
 const replayWarning = document.getElementById('replay-warning');
 const replayMetadataPanel = document.getElementById('replay-metadata');
 const replayActionCount = document.getElementById('replay-action-count');
@@ -136,6 +156,8 @@ const replayPlayBtn = document.getElementById('replay-play-btn');
 const replayNextBtn = document.getElementById('replay-next-btn');
 const replayLastBtn = document.getElementById('replay-last-btn');
 const replaySpeedSelect = document.getElementById('replay-speed-select');
+const replayAudioMuteBtn = document.getElementById('replay-audio-mute-btn');
+const replayAudioVolume = document.getElementById('replay-audio-volume');
 const resultTitle = document.getElementById('result-title');
 const resultSubtitle = document.getElementById('result-subtitle');
 const resultMeta = document.getElementById('result-meta');
@@ -172,11 +194,14 @@ const audio = new AudioController();
 const audioMuteBtn = document.getElementById('audio-mute-btn');
 const audioVolume = document.getElementById('audio-volume');
 function syncAudioControls() {
-    if (audioMuteBtn) {
-        audioMuteBtn.textContent = audio.muted ? '音效：关' : '音效：开';
-        audioMuteBtn.setAttribute('aria-pressed', String(audio.muted));
+    for (const button of [audioMuteBtn, replayAudioMuteBtn]) {
+        if (!button) continue;
+        button.textContent = audio.muted ? '音效：关' : '音效：开';
+        button.setAttribute('aria-pressed', String(audio.muted));
     }
-    if (audioVolume) audioVolume.value = String(audio.volume);
+    for (const control of [audioVolume, replayAudioVolume]) {
+        if (control) control.value = String(audio.volume);
+    }
 }
 document.addEventListener('pointerdown', () => { audio.unlock(); }, { capture: true, passive: true });
 document.addEventListener('keydown', event => {
@@ -510,7 +535,7 @@ function processSuccessfulGrowth(newNode, owner, beforeActionSnapshot, action) {
         updateUI();
         presentation.playCombat({
             event: combatEvent,
-            duration: Math.min(1050, 620 + nodesToDelete.length * 70),
+            duration: getCombatAnimationDurationMs(nodesToDelete.length),
             onComplete: finishCombat
         });
     };
@@ -737,7 +762,7 @@ updateUI();
 showAppScreen('menu');
 
 // 存读档逻辑
-function getGameBlob() {
+async function getGameBlob() {
     if (isAnimating || isAIThinking) {
         alert('当前战斗动画或 AI 运算尚未结束，请稍后再保存。');
         return null;
@@ -761,21 +786,22 @@ function getGameBlob() {
         undoManager: undoManager?.toJSON() || null,
         lastMatchResult
     };
-    return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    return encodeSaveFile(data);
 }
 
 async function saveGame() {
-    const blob = getGameBlob();
-    if (!blob) return;
-
+    let blob = null;
     try {
+        blob = await getGameBlob();
+        if (!blob) return;
+
         // 方案一：使用现代浏览器 API 弹出系统原生“另存为”对话框
         if ('showSaveFilePicker' in window) {
             const handle = await window.showSaveFilePicker({
                 suggestedName: 'growth_tree_save.sav',
                 types: [{
                     description: '生长树存档文件',
-                    accept: { 'application/json': ['.sav'] }
+                    accept: { 'application/octet-stream': ['.sav'] }
                 }]
             });
             const writable = await handle.createWritable();
@@ -789,7 +815,8 @@ async function saveGame() {
     } catch (err) {
         if (err.name !== 'AbortError') {
             console.error('保存出错：', err);
-            fallbackDownload(blob);
+            if (blob) fallbackDownload(blob);
+            else alert('❌ 存档生成失败，请检查控制台报错。');
         }
     }
 }
@@ -812,7 +839,7 @@ async function loadGame() {
         let file;
         if ('showOpenFilePicker' in window) {
             const [handle] = await window.showOpenFilePicker({
-                types: [{ description: '生长树存档文件', accept: { 'application/json': ['.sav', '.json'] } }],
+                types: [{ description: '生长树存档文件', accept: { 'application/octet-stream': ['.sav'], 'application/json': ['.json'] } }],
                 multiple: false
             });
             file = await handle.getFile();
@@ -828,7 +855,7 @@ async function loadGame() {
             file = await filePromise;
             if (!file) return;
         }
-        applyLoadedGameData(JSON.parse(await file.text()), file.name);
+        applyLoadedGameData(await decodeSaveFile(file), file.name);
     } catch (err) {
         if (err.name !== 'AbortError') {
             console.error('读档出错：', err);
@@ -972,7 +999,12 @@ function syncPveSetupFields() {
 modeSelect.addEventListener('change', syncPveSetupFields);
 
 function showAppScreen(screen) {
-    if (screen !== 'replay' && replayController?.isPlaying) replayController.pause();
+    if (screen !== 'replay') {
+        replaySeekToken++;
+        replayNavigation.clear();
+        if (replayController?.isPlaying) replayController.pause();
+        else replayAnimationController?.cancel();
+    }
     appState.navigate(screen);
     menuScreen.hidden = screen !== 'menu';
     setupScreen.hidden = screen !== 'setup';
@@ -1018,11 +1050,9 @@ function renderReplayMetadata(fileName, warnings) {
     replayActionCount.textContent = replaySession.totalSteps + ' 步';
 }
 
-function summarizeReplayEvents(record) {
-    const previousIds = new Set((record.before.matchTracker?.events || []).map(event => event.id));
-    const events = (record.after.matchTracker?.events || []).filter(event => !previousIds.has(event.id));
+function summarizeReplayEvents(events) {
     const summaries = [];
-    for (const event of events) {
+    for (const event of events || []) {
         if (event.type === 'COMBAT' && event.destroyedNodes > 0) summaries.push(`摧毁 ${event.destroyedNodes} 个节点`);
         else if (event.type === 'FREEZE') summaries.push(`冻结节点 #${event.nodeId}`);
         else if (event.type === 'ROOT_DESTROYED') summaries.push(`根节点损失 ${event.count} 个`);
@@ -1030,41 +1060,69 @@ function summarizeReplayEvents(record) {
     }
     return summaries.join(' · ');
 }
-
-function renderReplayTimeline() {
+function renderReplayTimelineWindow() {
+    if (!replaySession || replayTimelineEntries.length === 0) return;
+    const range = computeTimelineWindow(replayTimelineEntries.length, replayActionList.scrollTop,
+        replayActionList.clientHeight || REPLAY_TIMELINE_ROW_HEIGHT * 8, REPLAY_TIMELINE_ROW_HEIGHT, 8);
     replayActionList.replaceChildren();
-    const addItem = (step, title, detail) => {
+    const spacer = height => {
+        if (height <= 0) return;
+        const li = document.createElement('li');
+        li.className = 'replay-timeline-spacer';
+        li.setAttribute('aria-hidden', 'true');
+        li.style.height = height + 'px';
+        replayActionList.appendChild(li);
+    };
+    spacer(range.top);
+    for (let index = range.start; index < range.end; index++) {
+        const entry = replayTimelineEntries[index];
         const li = document.createElement('li');
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'replay-action-item';
-        button.dataset.step = String(step);
-        const index = document.createElement('span');
-        index.className = 'replay-action-index';
-        index.textContent = step === 0 ? 'START' : String(step).padStart(3, '0');
+        button.className = 'replay-action-item' + (entry.step === (replayPreviewStep ?? replaySession.currentStep) ? ' active' : '');
+        button.dataset.step = String(entry.step);
+        const stepLabel = document.createElement('span');
+        stepLabel.className = 'replay-action-index';
+        stepLabel.textContent = entry.step === 0 ? 'START' : String(entry.step).padStart(3, '0');
         const copy = document.createElement('span');
         copy.className = 'replay-action-copy';
         const heading = document.createElement('strong');
-        heading.textContent = title;
+        heading.textContent = entry.title;
         const sub = document.createElement('small');
-        sub.textContent = detail;
+        sub.textContent = entry.detail;
         copy.append(heading, sub);
-        button.append(index, copy);
-        button.addEventListener('click', () => replayController?.goTo(step));
+        button.append(stepLabel, copy);
+        button.addEventListener('click', () => { void commitReplaySeek(entry.step); });
         li.appendChild(button);
         replayActionList.appendChild(li);
-    };
-    addItem(0,
-        replaySession.historyIncomplete ? '可恢复历史起点' : '开局初始局面',
-        replaySession.historyIncomplete ? '此存档仅保留该历史段及之后的行动' : '双方基地与根节点部署完成');
-    for (let step = 1; step <= replaySession.totalSteps; step++) {
-        const record = replaySession.getActionAt(step);
-        const formatted = formatReplayAction(record, replayMetadata);
-        const eventSummary = summarizeReplayEvents(record);
-        addItem(step, formatted.title, [formatted.detail, eventSummary].filter(Boolean).join(' · '));
     }
+    spacer(range.bottom);
 }
-
+function ensureReplayTimelineStepVisible(step) {
+    const top = step * REPLAY_TIMELINE_ROW_HEIGHT;
+    const bottom = top + REPLAY_TIMELINE_ROW_HEIGHT;
+    if (top < replayActionList.scrollTop) replayActionList.scrollTop = top;
+    else if (bottom > replayActionList.scrollTop + replayActionList.clientHeight)
+        replayActionList.scrollTop = Math.max(0, bottom - replayActionList.clientHeight);
+    renderReplayTimelineWindow();
+}
+function renderReplayTimeline() {
+    replayTimelineEntries = [{
+        step: 0,
+        title: replaySession.historyIncomplete ? '可恢复历史起点' : '开局初始局面',
+        detail: replaySession.historyIncomplete ? '此存档仅保留该历史段及之后的行动' : '双方基地与根节点部署完成'
+    }];
+    for (let step = 1; step <= replaySession.totalSteps; step++) {
+        const entry = replaySession.getTimelineEntryAt(step);
+        const formatted = formatReplayAction({ side: entry.side, action: entry.action }, replayMetadata);
+        replayTimelineEntries.push({
+            step, title: formatted.title,
+            detail: [formatted.detail, summarizeReplayEvents(entry.events)].filter(Boolean).join(' · ')
+        });
+    }
+    replayActionList.scrollTop = 0;
+    renderReplayTimelineWindow();
+}
 function renderReplayStats(gameState, snapshot) {
     const redNodes = gameState.getAliveNodesByOwner('red');
     const blueNodes = gameState.getAliveNodesByOwner('blue');
@@ -1099,11 +1157,11 @@ function renderReplayStats(gameState, snapshot) {
 
 function renderReplayPosition(snapshot, step) {
     if (!replaySession || !replayMapManager || !replayMetadata) return;
+    replayPreviewStep = null;
     const replayGame = GameState.fromJSON(snapshot.gameState);
-    replayDrawer.renderMap(replayMapAreas, replayMetadata.redBaseId, replayMetadata.blueBaseId);
     replayDrawer.renderNodes(replayGame.getAliveNodes(), null, [], replayMapManager.portals);
-
-    const record = step > 0 ? replaySession.getActionAt(step) : null;
+    const record = step > 0 ? replaySession.getActionViewAt(step) : null;
+    const timelineEntry = step > 0 ? replaySession.getTimelineEntryAt(step) : null;
     replayPositionTitle.textContent = record
         ? formatReplayAction(record, replayMetadata).title
         : (replaySession.historyIncomplete ? '历史起点（不完整）' : '开局初始局面');
@@ -1122,9 +1180,7 @@ function renderReplayPosition(snapshot, step) {
     replayPlayBtn.disabled = step >= replaySession.totalSteps && !replayController?.isPlaying;
     replayPlayBtn.textContent = replayController?.isPlaying ? '暂停' : '播放';
 
-    for (const button of replayActionList.querySelectorAll('.replay-action-item')) {
-        button.classList.toggle('active', Number(button.dataset.step) === step);
-    }
+    ensureReplayTimelineStepVisible(step);
 
     replayActionDetail.replaceChildren();
     const title = document.createElement('p');
@@ -1144,10 +1200,7 @@ function renderReplayPosition(snapshot, step) {
     replayActionDetail.append(title, subtitle, renderReplayStats(replayGame, snapshot));
 
     if (record) {
-        const previousEvents = record.before.matchTracker?.events || [];
-        const previousIds = new Set(previousEvents.map(event => event.id));
-        const events = (record.after.matchTracker?.events || [])
-            .filter(event => !previousIds.has(event.id));
+        const events = timelineEntry?.events || [];
         const eventList = document.createElement('ul');
         eventList.className = 'replay-event-list';
         if (events.length === 0) {
@@ -1174,68 +1227,260 @@ function renderReplayPosition(snapshot, step) {
     }
 }
 
-function openReplayFromSave(rawData, fileName = '存档') {
-    const validated = ReplaySaveValidator.validate(rawData);
+function renderReplayPreview(step) {
+    if (!replaySession || !replayMapManager || !replayMetadata) return;
+    const boundedStep = Math.max(0, Math.min(replaySession.totalSteps, Math.trunc(step)));
+    const snapshot = replaySession.getSnapshotViewAt(boundedStep);
+    const replayGame = GameState.fromJSON(snapshot.gameState);
+    replayPreviewStep = boundedStep;
+    replayDrawer.renderNodes(replayGame.getAliveNodes(), null, [], replayMapManager.portals);
+    replayCurrentStep.textContent = String(boundedStep);
+    replayProgress.value = String(boundedStep);
+    replayPositionMeta.textContent = `预览第 ${boundedStep} / ${replaySession.totalSteps} 步 · 松开以定位`;
+    ensureReplayTimelineStepVisible(boundedStep);
+}
+
+async function commitReplaySeek(step, { animateAdjacent = true } = {}) {
+    if (!replaySession || !replayController) return false;
+    const request = replayNavigation.request(
+        Number(step), replaySession.currentStep, replaySession.totalSteps
+    );
+    const { fromStep, target, changed } = request;
+    replayDragActive = false;
+    replayPreviewStep = null;
+    if (!changed) {
+        if (target === replaySession.currentStep) {
+            renderReplayPosition(replaySession.getCurrentSnapshotView(), target);
+        }
+        return false;
+    }
+
+    const token = ++replaySeekToken;
+    // A newer navigation request supersedes the current animation immediately.
+    replayController.pause();
+    if (animateAdjacent && target === fromStep + 1 && replayAnimationController) {
+        try {
+            // The animation timeline is reconstructed from the target step's
+            // validated snapshots, so skipped intermediate animations are safe.
+            const completed = await replayAnimationController.playStep(target);
+            if (token !== replaySeekToken) return false;
+            if (completed) {
+                replayNavigation.clear();
+                replayController.goTo(target);
+                return true;
+            }
+        } catch (error) {
+            console.error('回放定位动画失败：', error);
+        }
+    }
+    if (token !== replaySeekToken) return false;
+    replayNavigation.clear();
+    replayController.goTo(target);
+    return true;
+}
+
+function installValidatedReplay(validated, fileName = '存档') {
+    replaySeekToken++;
+    replayNavigation.clear();
     replayController?.dispose();
-    replaySession = new ReplaySession(validated.data);
+    replayAnimationController?.destroy();
+    replayAnimationController = null;
+    replaySession = new ReplaySession(validated.data, {
+        history: validated.history,
+        validatedHistory: validated.validatedHistory === true
+    });
     replayMapManager = validated.mapManager;
     replayMapAreas = validated.mapAreas;
     replayMetadata = validated.metadata;
     replayDrawer.setMode('locked');
     replayDrawer.resetViewport();
+    replayDrawer.renderMap(replayMapAreas, replayMetadata.redBaseId, replayMetadata.blueBaseId);
     replaySpeedSelect.value = '1';
     replayContent.hidden = false;
     replayEmpty.hidden = true;
     replayError.hidden = true;
     renderReplayMetadata(fileName, validated.warnings);
     renderReplayTimeline();
+    replayAnimationController = new ReplayAnimationController({
+        session: replaySession,
+        renderFrame: frame => replayDrawer.renderNodes(
+            frame.nodes, null, [], replayMapManager?.portals || {},
+            frame.animationState || null, frame.combatState || null
+        ),
+        audioScheduler: new ReplayAudioScheduler({ audioController: audio })
+    });
     replayController = new ReplayController(replaySession, {
-        onChange: event => renderReplayPosition(event.snapshot, event.currentStep)
+        onChange: event => {
+            if (event.type !== 'speed') renderReplayPosition(event.snapshot, event.currentStep);
+        },
+        animateStep: ({ toStep }) => replayAnimationController.playStep(toStep),
+        cancelAnimation: () => replayAnimationController?.cancel(),
+        setAnimationSpeed: speed => replayAnimationController?.setSpeed(speed),
+        onError: error => {
+            console.error('回放动画执行失败：', error);
+            showFeedback('回放动画发生错误，已停止播放。', 'warning');
+        }
     });
     replayController.goTo(0);
     requestAnimationFrame(() => fitReplayCanvas());
 }
-
+function openReplayFromSave(rawData, fileName = '存档') {
+    installValidatedReplay(ReplaySaveValidator.validate(rawData), fileName);
+}
+function setReplayImportProgress(progress, message) {
+    replayImportProgress.hidden = false;
+    replayImportProgressBar.value = Math.max(0, Math.min(100, progress));
+    replayImportProgressText.textContent = message;
+}
+function finishReplayImport() {
+    replayImportWorker?.terminate();
+    replayImportWorker = null;
+    replayImportProgress.hidden = true;
+    replayImportCancelBtn.disabled = false;
+}
+function cancelReplayImport() {
+    if (!replayImportWorker) return;
+    replayImportRequestId++;
+    finishReplayImport();
+    replayImportProgressText.textContent = '已取消导入';
+}
+function installWorkerValidatedReplay(result, fileName) {
+    const history = result.data.matchHistory;
+    const mapManager = new MapManager(1800, 1200);
+    const mapAreas = mapManager.loadMapFromSeeds(result.data.mapSeeds);
+    installValidatedReplay({
+        data: result.data, history, validatedHistory: true, mapManager, mapAreas,
+        warnings: result.warnings || [], metadata: result.metadata
+    }, fileName);
+}
 async function importReplayFile(file) {
     if (!file) return;
+    replaySeekToken++;
+    replayNavigation.clear();
     replayController?.pause();
-    if (file.size > 20 * 1024 * 1024) {
-        replayError.textContent = '存档文件超过 20 MB，已拒绝导入。';
-        replayError.hidden = false;
-        return;
-    }
+    cancelReplayImport();
+    const requestId = ++replayImportRequestId;
+    replayError.hidden = true;
+    replayImportCancelBtn.disabled = typeof Worker !== 'function';
+    setReplayImportProgress(3, '正在启动后台导入…');
     try {
-        const data = JSON.parse(await file.text());
+        if (typeof Worker === 'function') {
+            const worker = new Worker(new URL('./replay/ReplayImportWorker.js', import.meta.url), { type: 'module' });
+            replayImportWorker = worker;
+            worker.onmessage = event => {
+                if (requestId !== replayImportRequestId || replayImportWorker !== worker) return;
+                const message = event.data || {};
+                if (message.type === 'progress') {
+                    setReplayImportProgress(message.progress, message.message);
+                    return;
+                }
+                finishReplayImport();
+                if (message.type === 'complete') {
+                    try {
+                        installWorkerValidatedReplay(message.result, file.name);
+                        replayImportProgressText.textContent = '导入完成';
+                    } catch (error) {
+                        replayError.textContent = '导入失败：' + (error?.message || '无法创建回放会话');
+                        replayError.hidden = false;
+                    }
+                } else {
+                    replayError.textContent = '导入失败：' + (message.error || '存档格式无效');
+                    replayError.hidden = false;
+                }
+            };
+            worker.onerror = event => {
+                if (requestId !== replayImportRequestId) return;
+                finishReplayImport();
+                replayError.textContent = '后台导入失败：' + (event.message || 'Worker 执行异常');
+                replayError.hidden = false;
+            };
+            worker.postMessage({ type: 'import', file });
+            return;
+        }
+        setReplayImportProgress(15, '当前环境不支持后台线程，正在主线程解析存档…');
+        const data = await decodeSaveFile(file);
+        setReplayImportProgress(35, '正在验证棋谱…');
         openReplayFromSave(data, file.name);
+        replayImportProgressText.textContent = '导入完成';
     } catch (error) {
+        finishReplayImport();
         console.error('导入回放存档失败：', error);
         replayError.textContent = '导入失败：' + (error?.message || '存档格式无效');
         replayError.hidden = false;
     }
 }
-
 replayMenuBtn?.addEventListener('click', () => showAppScreen('replay'));
 replayMenuBtnTop?.addEventListener('click', () => showAppScreen('menu'));
 replayImportBtn?.addEventListener('click', () => replayFileInput?.click());
 replayEmptyImportBtn?.addEventListener('click', () => replayFileInput?.click());
+replayImportCancelBtn?.addEventListener('click', cancelReplayImport);
+replayActionList?.addEventListener('scroll', renderReplayTimelineWindow, { passive: true });
 replayFileInput?.addEventListener('change', event => {
     const file = event.target.files?.[0] || null;
     event.target.value = '';
     importReplayFile(file);
 });
-replayFirstBtn?.addEventListener('click', () => replayController?.first());
-replayPrevBtn?.addEventListener('click', () => replayController?.previous());
-replayNextBtn?.addEventListener('click', () => replayController?.next());
-replayLastBtn?.addEventListener('click', () => replayController?.last());
+replayFirstBtn?.addEventListener('click', () => { replaySeekToken++; replayNavigation.clear(); replayController?.first(); });
+replayPrevBtn?.addEventListener('click', () => {
+    if (!replaySession) return;
+    const base = replayNavigation.getBaseStep(replaySession.currentStep);
+    void commitReplaySeek(base - 1, { animateAdjacent: false });
+});
+replayNextBtn?.addEventListener('click', () => {
+    if (!replaySession) return;
+    const base = replayNavigation.getBaseStep(replaySession.currentStep);
+    void commitReplaySeek(base + 1);
+});
+replayLastBtn?.addEventListener('click', () => { replaySeekToken++; replayNavigation.clear(); replayController?.last(); });
 replayPlayBtn?.addEventListener('click', () => {
     if (!replayController) return;
+    replaySeekToken++;
+    replayNavigation.clear();
     if (replayController.isPlaying) replayController.pause();
     else replayController.play();
     renderReplayPosition(replaySession.getCurrentSnapshot(), replaySession.currentStep);
 });
-replayProgress?.addEventListener('input', event => {
-    if (replayController) replayController.goTo(Number(event.target.value));
+replayProgress?.addEventListener('pointerdown', () => {
+    if (!replaySession) return;
+    replayNavigation.clear();
+    replaySeekToken++;
+    replayController?.pause();
+    replayDragStartStep = replaySession.currentStep;
+    replayDragActive = true;
 });
+replayProgress?.addEventListener('input', event => {
+    if (!replaySession) return;
+    if (!replayDragActive) {
+        replayNavigation.clear();
+        replaySeekToken++;
+        replayController?.pause();
+        replayDragStartStep = replaySession.currentStep;
+        replayDragActive = true;
+    }
+    renderReplayPreview(Number(event.target.value));
+});
+function finishReplayTimelineDrag() {
+    if (!replayDragActive || replayDragStartStep === null) return;
+    const target = Number(replayProgress.value);
+    replayDragActive = false;
+    replayDragStartStep = null;
+    void commitReplaySeek(target, { animateAdjacent: true });
+}
+replayProgress?.addEventListener('pointerup', finishReplayTimelineDrag);
+replayProgress?.addEventListener('pointercancel', finishReplayTimelineDrag);
+replayProgress?.addEventListener('change', finishReplayTimelineDrag);
+replayProgress?.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) return;
+    if (!replayDragActive && replaySession) {
+        replayNavigation.clear();
+        replayController?.pause();
+        replayDragStartStep = replaySession.currentStep;
+        replayDragActive = true;
+    }
+});
+replayProgress?.addEventListener('keyup', finishReplayTimelineDrag);
+window.addEventListener('pointerup', finishReplayTimelineDrag, { passive: true });
+window.addEventListener('pointercancel', finishReplayTimelineDrag, { passive: true });
 replaySpeedSelect?.addEventListener('change', event => {
     replayController?.setSpeed(Number(event.target.value));
 });
@@ -1459,7 +1704,7 @@ document.getElementById('gameCanvas').addEventListener('click', (e) => {
         }
 
         // 1.3 如果是已有子节点的根节点，直接拦截
-        if (clickedNode.isRoot && clickedNode.childrenIds.length > 0) {
+        if (clickedNode.isRoot && (clickedNode.hasUsedRootGrowth || clickedNode.childrenIds.length > 0)) {
             showFeedback('根节点不能作为分叉点再次生长。', 'warning');
             selectedNodeId = null;
             renderGame();
@@ -1521,14 +1766,20 @@ document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !gameScreen.hidden && pauseBtn && !pauseBtn.disabled) pauseBtn.click();
 });
 
-audioMuteBtn?.addEventListener('click', () => {
+function toggleAudioMute() {
     audio.setMuted(!audio.muted);
+    if (audio.muted) audio.stopAll();
     syncAudioControls();
     if (!audio.muted) { audio.unlock().then(() => audio.play('resume')); }
-});
-audioVolume?.addEventListener('input', event => {
+}
+function updateAudioVolume(event) {
     audio.setVolume(Number(event.target.value));
-});
+    syncAudioControls();
+}
+audioMuteBtn?.addEventListener('click', toggleAudioMute);
+replayAudioMuteBtn?.addEventListener('click', toggleAudioMute);
+audioVolume?.addEventListener('input', updateAudioVolume);
+replayAudioVolume?.addEventListener('input', updateAudioVolume);
 
 for (const [button, side] of [[undoRedBtn, 'red'], [undoBlueBtn, 'blue'], [undoPlayerBtn, null], [resultUndoRedBtn, 'red'], [resultUndoBlueBtn, 'blue'], [resultUndoPlayerBtn, null]]) {
     button?.addEventListener('click', () => {

@@ -28,7 +28,7 @@
 <ul><li>进入敌方基地，或摧毁对方全部根节点即可获胜。</li><li>选择己方可生长节点，地图会标出合法目标区域。</li><li>不同节点结构受到攻击时会产生不同战斗结果。</li></ul>
 <p class="rules-note">完整规则请查看仓库中的 GAME-RULES.md。</p>
 </section>
-<p class="menu-footer">TREE GROW · STRATEGY / GRAPH THEORY</p>
+<footer class="menu-footer"><span>TREE GROW · STRATEGY / GRAPH THEORY</span><nav class="menu-links" aria-label="项目链接"><a href="https://github.com/zshebjtzs/tree-grow-game" target="_blank" rel="noopener noreferrer">项目仓库</a><a href="https://github.com/zshebjtzs" target="_blank" rel="noopener noreferrer">开发者 GitHub</a></nav></footer>
 </div></section>
 <section id="tutorial-screen" class="tutorial-screen" hidden>
 <header class="tutorial-header">
@@ -54,14 +54,14 @@
 <button id="back-to-menu-btn" class="back-link">← 返回主菜单</button>
 <p class="eyebrow">NEW MATCH</p><h1>对局配置</h1><p class="setup-description">选择对战方式，配置完成后进入地图。</p>
 <div class="setup-field"><label for="mode-select">对战模式</label><select id="mode-select"><option value="pvp">双人对战 · PVP</option><option value="pve">人机对战 · PVE</option></select></div>
-<div class="setup-field" id="difficulty-group" hidden><label for="difficulty-select">AI 难度</label><select id="difficulty-select"><option value="easy">简单</option><option value="medium" selected>普通</option><option value="hard">困难</option><option value="expert">专家</option></select></div>
+<div class="setup-field" id="difficulty-group" hidden><label for="difficulty-select">AI 难度</label><select id="difficulty-select"><option value="beginner">入门</option><option value="easy">简单</option><option value="medium" selected>普通</option><option value="advanced">进阶</option><option value="hard">困难</option><option value="expert">专家</option></select></div>
 <div class="setup-field" id="player-side-group" hidden><label for="player-side-select">玩家先后手</label><select id="player-side-select"><option value="red" selected>红方 · 玩家先手</option><option value="blue">蓝方 · 玩家后手</option></select></div>
 <div class="setup-note"><span class="status-dot"></span> 双方基地均由玩家依次选择：先选红方，再选蓝方。阵营选择只影响正式对局的先后手。</div>
 <button id="start-game-btn" class="button button-primary setup-start">创建对局 <span>→</span></button>
 </div></section>
 <section id="game-screen" class="game-screen" hidden>
 <header id="ui-header" class="game-header">
-<div class="game-brand"><span class="brand-symbol">枝</span><div><strong>生长树：图论</strong><small>STRATEGY MATCH</small></div></div>
+<div class="game-brand"><span class="brand-symbol">枝</span><div><strong>生长树：图论</strong><small>STRATEGY MATCH</small></div><nav class="game-menu-links" aria-label="项目链接"><a href="https://github.com/zshebjtzs/tree-grow-game" target="_blank" rel="noopener noreferrer">项目仓库</a><a href="https://github.com/zshebjtzs" target="_blank" rel="noopener noreferrer">开发者 GitHub</a></nav></div>
 <div id="game-status-area"><div class="status-row"><span class="status-chip" id="mode-indicator">双人对战</span><span class="status-chip red-chip">红方节点 <strong id="red-node-count">0</strong></span><span class="status-chip blue-chip">蓝方节点 <strong id="blue-node-count">0</strong></span></div><div class="turn-controls"><div id="turnIndicator">准备开局</div><div class="audio-controls" aria-label="音效设置"><button id="audio-mute-btn" class="toolbar-button audio-mute-button" type="button" aria-pressed="false">音效：开</button><label class="audio-volume-label" for="audio-volume">音量</label><input id="audio-volume" class="audio-volume" type="range" min="0" max="1" step="0.05" value="0.32" aria-label="音效音量"></div><button id="pauseBtn" class="toolbar-button" disabled>暂停</button><button id="saveBtn" class="toolbar-button">保存</button><button id="loadBtn" class="toolbar-button">读档</button><button id="restartBtn" class="toolbar-button">重开</button><button id="menuBtn" class="toolbar-button">主菜单</button><button id="undo-red-btn" class="toolbar-button undo-button" type="button" hidden>悔棋 · 剩余 3</button><button id="undo-blue-btn" class="toolbar-button undo-button" type="button" hidden>悔棋 · 剩余 3</button><button id="undo-player-btn" class="toolbar-button undo-button" type="button" hidden>悔棋 · 剩余 3</button><button id="endTurn" class="toolbar-button toolbar-primary" disabled>跳过回合</button></div></div>
 </header>
 <div class="game-stage"><div class="stage-caption"><span class="stage-indicator"></span><span id="stage-caption-text">基地部署</span><span class="stage-caption-note">默认完整显示 · 可缩放查看细节</span><div class="map-zoom-controls"><button id="viewport-mode-btn" class="zoom-button viewport-mode-button" type="button" aria-pressed="false">解锁地图</button><button id="zoom-out-btn" class="zoom-button" aria-label="缩小地图">−</button><span id="zoom-level" class="zoom-level">100%</span><button id="zoom-in-btn" class="zoom-button" aria-label="放大地图">+</button><button id="fit-map-btn" class="zoom-button fit-button">适应窗口</button><button id="reset-viewport-btn" class="zoom-button fit-button" type="button">恢复默认</button></div></div><div id="canvas-container" data-viewport-mode="locked"><span id="viewport-mode-hint" class="viewport-mode-hint">锁定状态：点击地图进行游戏操作</span>
@@ -110,6 +110,11 @@
     <button id="replay-empty-import-btn" class="button button-primary" type="button">选择存档文件</button>
 </div>
 <div id="replay-error" class="replay-error" role="alert" hidden></div>
+<div id="replay-import-progress" class="replay-import-progress" role="status" aria-live="polite" hidden>
+    <progress id="replay-import-progress-bar" max="100" value="0"></progress>
+    <span id="replay-import-progress-text">准备导入</span>
+    <button id="replay-import-cancel-btn" class="toolbar-button" type="button">取消导入</button>
+</div>
 <div id="replay-content" class="replay-content" hidden>
     <section class="replay-board-column">
         <div class="replay-board-heading">
@@ -131,6 +136,11 @@
                     <option value="0.5">0.5×</option><option value="1" selected>1×</option>
                     <option value="2">2×</option><option value="4">4×</option>
                 </select>
+                <div class="audio-controls replay-audio-controls" aria-label="回放音效设置">
+                    <button id="replay-audio-mute-btn" class="toolbar-button audio-mute-button" type="button" aria-pressed="false">音效：开</button>
+                    <label class="audio-volume-label" for="replay-audio-volume">音量</label>
+                    <input id="replay-audio-volume" class="audio-volume" type="range" min="0" max="1" step="0.05" value="0.32" aria-label="回放音效音量">
+                </div>
             </div>
             <div class="replay-progress-row">
                 <span id="replay-current-step">0</span>
