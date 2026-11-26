@@ -7,10 +7,16 @@ export class RuleEngine {
 
     createGrowthContext(gameState, owner) {
         const aliveNodes = gameState.getAliveNodes();
-        const ownNodes = aliveNodes.filter(node => node.owner === owner);
+        const friendlyOwners = new Set(
+            typeof gameState.getFriendlyOwners === 'function'
+                ? gameState.getFriendlyOwners(owner)
+                : [owner]
+        );
+        const isFriendly = node => friendlyOwners.has(node.owner);
+        const ownNodes = aliveNodes.filter(isFriendly);
         const enemyNodesByArea = new Map();
         for (const node of aliveNodes) {
-            if (node.owner !== owner && !enemyNodesByArea.has(node.areaId)) {
+            if (!isFriendly(node) && !enemyNodesByArea.has(node.areaId)) {
                 enemyNodesByArea.set(node.areaId, node);
             }
         }
@@ -70,9 +76,15 @@ export class RuleEngine {
         if (!parentNode || gameState.getNode(parentNode.id) !== parentNode || parentNode.isDestroyed) {
             return { allowed: false, reason: '父节点不存在或已被摧毁' };
         }
-        if (parentNode.owner !== gameState.currentTurn) return { allowed: false, reason: '不能操作对方的节点' };
+        const canControlParent = typeof gameState.isFriendly === 'function'
+            ? gameState.isFriendly(parentNode.owner, gameState.currentTurn)
+            : parentNode.owner === gameState.currentTurn;
+        if (!canControlParent) return { allowed: false, reason: '不能操作敌方节点' };
         if (parentNode.isFrozen) return { allowed: false, reason: '该节点本回合被冻结' };
-        if (parentNode.isRoot && (parentNode.hasUsedRootGrowth || parentNode.childrenIds.length > 0)) {
+        const parentIsSharedBase = parentNode.isRoot &&
+            parentNode.owner !== gameState.currentTurn &&
+            canControlParent;
+        if (parentNode.isRoot && parentNode.childrenIds.length > 0 && !parentIsSharedBase) {
             return { allowed: false, reason: '根节点只能生长第一根枝条，不能再次分叉' };
         }
         if (!Number.isInteger(childAreaId) || childAreaId < 1) {
@@ -84,12 +96,23 @@ export class RuleEngine {
         if (parentNode.areaId === childAreaId) return { allowed: false, reason: '不能在同一区域生长' };
 
         const context = options.context?.gameState === gameState &&
-            options.context.owner === parentNode.owner
+            (typeof gameState.isFriendly === 'function'
+                ? gameState.isFriendly(options.context.owner, parentNode.owner)
+                : options.context.owner === parentNode.owner)
             ? options.context
             : null;
         const aliveNodes = context?.aliveNodes || gameState.getAliveNodes();
         const occupied = context?.occupiedAreas ||
             new Set(aliveNodes.map(node => node.areaId));
+        const actingOwner = context?.owner ?? gameState.currentTurn ?? parentNode.owner;
+        const relayableAreas = new Set();
+        if (typeof gameState.isFriendly === 'function') {
+            for (const node of aliveNodes) {
+                if (node.owner !== actingOwner && gameState.isFriendly(node.owner, actingOwner)) {
+                    relayableAreas.add(node.areaId);
+                }
+            }
+        }
 
         // Directly adjacent targets have a known one-edge legal path; avoid
         // allocating a BFS queue/map for the common ordinary-growth case.
@@ -102,17 +125,24 @@ export class RuleEngine {
             // Find a legal route, not merely the graph's first shortest route:
             // another equally short route may avoid occupied intermediate cells.
             const blockedIntermediates = new Set(occupied);
+            for (const areaId of relayableAreas) blockedIntermediates.delete(areaId);
             blockedIntermediates.delete(parentNode.areaId);
             blockedIntermediates.delete(childAreaId);
             path = this.getAreaPath(parentNode.areaId, childAreaId, blockedIntermediates);
         }
-        if (!path) return { allowed: false, reason: '目标区域与父节点不连通，或所有可用路径均经过已占据区域' };
+        if (!path) return { allowed: false, reason: '目标区域与父节点不连通，或所有可用路径均被敌方/己方占据区域阻挡' };
         const distance = path.length - 1;
 
-        const isFirstRootBranch = parentNode.isRoot && !parentNode.hasUsedRootGrowth && parentNode.childrenIds.length === 0;
+        const isFirstRootBranch = parentNode.isRoot && parentNode.childrenIds.length === 0;
         if (isFirstRootBranch) {
-            const ownedCount = context?.ownAreaCount ??
-                this.getPlayerOccupiedAreasCount(gameState, parentNode.owner);
+            const friendlyOwners = typeof gameState.getFriendlyOwners === 'function'
+                ? gameState.getFriendlyOwners(parentNode.owner)
+                : [parentNode.owner];
+            const ownedCount = context?.ownAreaCount ?? new Set(
+                friendlyOwners.flatMap(id =>
+                    gameState.getAliveNodesByOwner(id).map(node => node.areaId)
+                )
+            ).size;
             const maxDistance = Math.min(ownedCount, 2);
             if (distance > maxDistance) {
                 return { allowed: false, reason: `根节点第一枝最多跨越 ${maxDistance} 条边` };
@@ -125,14 +155,21 @@ export class RuleEngine {
         // caller creates an invading node or advances the turn.
         const enemyNode = context
             ? context.enemyNodesByArea.get(childAreaId)
-            : aliveNodes.find(node => node.owner !== parentNode.owner && node.areaId === childAreaId);
+            : aliveNodes.find(node =>
+                (typeof gameState.isFriendly === 'function'
+                    ? !gameState.isFriendly(parentNode.owner, node.owner)
+                    : node.owner !== parentNode.owner) &&
+                node.areaId === childAreaId);
         if (enemyNode && enemyNode.getDegree() > 3) {
             return { allowed: false, reason: '堡垒节点不能作为攻击目标' };
         }
 
         const targetOwn = context
             ? context.ownAreas.has(childAreaId)
-            : gameState.getAliveNodesByOwner(parentNode.owner).some(node => node.areaId === childAreaId);
+            : (typeof gameState.getFriendlyOwners === 'function'
+                ? gameState.getFriendlyOwners(parentNode.owner)
+                : [parentNode.owner]
+            ).some(id => gameState.getAliveNodesByOwner(id).some(node => node.areaId === childAreaId));
         if (targetOwn && childAreaId !== enemyBaseId) {
             return { allowed: false, reason: '己方普通区域只能有一个节点' };
         }

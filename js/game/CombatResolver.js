@@ -3,13 +3,9 @@
  * Resolve a successful invasion into an enemy-occupied area.
  * The function only calculates the result; callers own animation and mutation.
  */
-export function resolveCombat(gameState, invadingNode, defenderNode) {
+export function resolveCombat(gameState, invadingNode, defenderNode, { capturedBaseOwner = null } = {}) {
     if (!gameState || !invadingNode || !defenderNode) {
         throw new TypeError('战斗结算需要有效的游戏状态、进攻节点和防守节点');
-    }
-
-    if (defenderNode.getDegree() > 3) {
-        throw new Error('堡垒节点不能作为攻击目标');
     }
 
     const getSubtreeIds = rootId => {
@@ -28,37 +24,53 @@ export function resolveCombat(gameState, invadingNode, defenderNode) {
         return result;
     };
 
-    // The attacked node itself is never a stopping point, even when it is
-    // a branching point. Only an ancestor branching node can protect its
-    // other child branches.
+    // Find the nearest ancestor that is a branching point.
     let stopNode = null;
-    let cursor = defenderNode.parentId === null
-        ? null
-        : gameState.getNode(defenderNode.parentId);
+    let cursor = defenderNode;
     while (cursor) {
+        // A branching point protects its sibling branches, but a root is
+        // never a valid stopping point: reaching it destroys the whole tree.
         if (!cursor.isRoot && cursor.childrenIds.length >= 2) {
             stopNode = cursor;
             break;
         }
-        cursor = cursor.parentId === null
-            ? null
-            : gameState.getNode(cursor.parentId);
+        cursor = cursor.parentId === null ? null : gameState.getNode(cursor.parentId);
     }
 
-    // Delete the attacked subtree and each path segment up to (but not
-    // including) the nearest ancestor branching point. If none exists,
-    // the walk reaches the root and deletes the complete defending tree.
-    const nodesToDelete = [];
-    cursor = defenderNode;
-    while (cursor && (!stopNode || cursor.id !== stopNode.id)) {
-        nodesToDelete.push(...getSubtreeIds(cursor.id));
-        cursor = cursor.parentId === null
-            ? null
-            : gameState.getNode(cursor.parentId);
+    if (defenderNode.getDegree() > 3) {
+        throw new Error('堡垒节点不能作为攻击目标');
+    }
+
+    let nodesToDelete;
+    let freezeTargetId = null;
+
+    // A non-fortress branching point loses its complete subtree.
+    if (defenderNode.childrenIds.length >= 2) {
+        nodesToDelete = getSubtreeIds(defenderNode.id);
+    } else {
+        // Remove the defender-to-branch path and every descendant hanging
+        // from that path. The branching point itself survives.
+        nodesToDelete = [];
+        cursor = defenderNode;
+        while (cursor && (!stopNode || cursor.id !== stopNode.id)) {
+            nodesToDelete.push(...getSubtreeIds(cursor.id));
+            cursor = cursor.parentId === null ? null : gameState.getNode(cursor.parentId);
+        }
+
+        if (stopNode && !stopNode.isRoot && !nodesToDelete.includes(stopNode.id)) {
+            freezeTargetId = stopNode.id;
+        }
+    }
+
+    // Capturing a player's root/base area eliminates every remaining tree of
+    // that player. A partial subtree cut would leave distant branches behind.
+    if (capturedBaseOwner) {
+        nodesToDelete.push(...gameState.getAliveNodesByOwner(capturedBaseOwner).map(node => node.id));
+        freezeTargetId = null;
     }
 
     return {
         nodesToDelete: [...new Set(nodesToDelete)],
-        freezeTargetId: stopNode ? stopNode.id : null
+        freezeTargetId
     };
 }

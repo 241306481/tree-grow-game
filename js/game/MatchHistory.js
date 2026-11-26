@@ -1,4 +1,4 @@
-const SIDES = ['red', 'blue'];
+﻿import { isPlayerId } from './PlayerConfig.js';
 const copy = value => value == null ? value : JSON.parse(JSON.stringify(value));
 function validSnapshot(value) {
     return !!value && typeof value === 'object' && value.gameState &&
@@ -21,23 +21,27 @@ export class MatchHistory {
         const history = new MatchHistory(options); history.initialSnapshot = copy(snapshot); return history;
     }
     recordAction({ side, action, beforeSnapshot, afterSnapshot, completedAt = Date.now() }) {
-        if (!SIDES.includes(side) || !action || action.owner !== side ||
+        if (!isPlayerId(side) || !action || action.owner !== side ||
             !validSnapshot(beforeSnapshot) || !validSnapshot(afterSnapshot) ||
             !Number.isFinite(completedAt) || !this.initialSnapshot) throw new TypeError('完整行动记录参数无效');
         const record = { id: this.nextActionId++, sequence: this.actions.length + 1, side,
             action: copy(action), before: copy(beforeSnapshot), after: copy(afterSnapshot), completedAt };
         this.actions.push(record); return copy(record);
     }
-    findLastActionIndex(side) {
-        if (!SIDES.includes(side)) return -1;
+    findLastActionIndex(side = null) {
+        if (side != null && !isPlayerId(side)) return -1;
         for (let i = this.actions.length - 1; i >= 0; i--) {
             const action = this.actions[i];
-            if (action.side === side && action.action.type !== 'skip') return i;
+            if ((side == null || action.side === side) && action.action.type !== 'skip') return i;
         }
         return -1;
     }
-    canUndo(side) { return this.findLastActionIndex(side) >= 0; }
-    undoLatestAction(side) {
+    getLatestUndoActionSide() {
+        const index = this.findLastActionIndex();
+        return index >= 0 ? this.actions[index].side : null;
+    }
+    canUndo(side = null) { return this.findLastActionIndex(side) >= 0; }
+    undoLatestAction(side = null) {
         const index = this.findLastActionIndex(side); if (index < 0) return null;
         const target = this.actions[index], removedActions = this.actions.slice(index);
         this.actions.length = index;
@@ -58,7 +62,7 @@ export class MatchHistory {
         const ids = new Set(); let maxId = 0; history.initialSnapshot = copy(data.initialSnapshot);
         history.actions = data.actions.map((raw, index) => {
             if (!raw || !Number.isInteger(raw.id) || raw.id < 1 || ids.has(raw.id) ||
-                raw.sequence !== index + 1 || !SIDES.includes(raw.side) || !raw.action ||
+                raw.sequence !== index + 1 || !isPlayerId(raw.side) || !raw.action ||
                 raw.action.owner !== raw.side || !validSnapshot(raw.before) ||
                 !validSnapshot(raw.after) || !Number.isFinite(raw.completedAt)) throw new TypeError('棋谱行动记录无效');
             ids.add(raw.id); maxId = Math.max(maxId, raw.id); return copy(raw);
@@ -67,3 +71,4 @@ export class MatchHistory {
         history.nextActionId = data.nextActionId; return history;
     }
 }
+

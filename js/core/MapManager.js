@@ -1,5 +1,6 @@
-// js/core/MapManager.js
-import * as d3 from 'd3-delaunay';
+// static/js/core/MapManager.js
+import * as d3 from '../../vendor/d3-delaunay.mjs';
+import { createSeededRandom, normalizeMapSeed, randomMapSeed } from './MapSeed.js';
 
 const EPSILON = 1e-6;
 
@@ -64,26 +65,29 @@ export class MapManager {
         this.voronoi = null;
         this.delaunay = null;
         this.seeds = [];
+        this.seed = null;
         this.adjacency = {};
         this.portals = {};
         this.shortEdges = [];
     }
 
-    generateMap(areaCount = 50, iterations = 6) {
+    generateMap(areaCount = 50, iterations = 6, seed = null) {
+        this.seed = normalizeMapSeed(seed) ?? randomMapSeed();
+        const random = createSeededRandom(this.seed);
         let seeds = [];
         const minDistance = Math.min(120, Math.min(this.width, this.height) / Math.sqrt(areaCount) * 0.8);
         let attempts = 0;
         while (seeds.length < areaCount && attempts < areaCount * 100) {
             attempts++;
-            const x = 30 + Math.random() * Math.max(1, this.width - 60);
-            const y = 30 + Math.random() * Math.max(1, this.height - 60);
+            const x = 30 + random() * Math.max(1, this.width - 60);
+            const y = 30 + random() * Math.max(1, this.height - 60);
             if (seeds.every(s => Math.hypot(s[0] - x, s[1] - y) >= minDistance)) seeds.push([x, y]);
         }
         // A pathological canvas/seed spacing must not produce fewer than requested cells.
         while (seeds.length < areaCount) {
             seeds.push([
-                30 + Math.random() * Math.max(1, this.width - 60),
-                30 + Math.random() * Math.max(1, this.height - 60)
+                30 + random() * Math.max(1, this.width - 60),
+                30 + random() * Math.max(1, this.height - 60)
             ]);
         }
 

@@ -11,7 +11,7 @@ export class TutorialAIController {
         this.pending = false;
         this.disposed = false;
 
-        // Keep the production Worker expression statically analyzable by Vite.
+        // Keep the production Worker expression statically analyzable by bundlers.
         // A dynamic WorkerClass constructor is retained only for unit-test injection.
         this.worker = WorkerClass === globalThis.Worker
             ? new Worker(new URL('../ai/AIWorker.js', import.meta.url), { type: 'module' })

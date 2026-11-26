@@ -1,3 +1,5 @@
+import { isPlayerId } from './PlayerConfig.js';
+
 /**
  * Shared authoritative entry point for player, AI, and tutorial growth actions.
  *
@@ -18,7 +20,7 @@ export function executeGrowthAction({
         throw new TypeError('生长行动需要有效的游戏状态、规则引擎和地图区域');
     }
 
-    if (!['red', 'blue'].includes(owner)) {
+    if (!isPlayerId(owner) || !gameState.turnOrder.includes(owner)) {
         return { ok: false, reason: '行动方无效' };
     }
     if (gameState.isGameOver) {
@@ -37,7 +39,8 @@ export function executeGrowthAction({
 
     const validation = ruleEngine.canGrow(gameState, parentNode, targetAreaId, {
         ownBaseId,
-        enemyBaseId
+        enemyBaseId,
+        context: ruleEngine.createGrowthContext(gameState, owner)
     });
     if (!validation.allowed) {
         return { ok: false, reason: validation.reason };
@@ -45,7 +48,10 @@ export function executeGrowthAction({
 
     const isAttack = targetAreaId !== enemyBaseId &&
         gameState.getAliveNodes().some(node =>
-            node.owner !== owner && node.areaId === targetAreaId
+            (typeof gameState.isFriendly === 'function'
+                ? !gameState.isFriendly(owner, node.owner)
+                : node.owner !== owner) &&
+            node.areaId === targetAreaId
         );
 
     const node = gameState.addNode(

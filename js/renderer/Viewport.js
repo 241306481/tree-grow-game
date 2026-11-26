@@ -14,9 +14,7 @@ export function clampPanOffset(offset, mapSize, viewportSize) {
     }
     const overflow = Math.max(0, (mapSize - viewportSize) / 2);
     if (overflow === 0) return 0;
-    const visibleMargin = Math.min(72, mapSize * 0.12, viewportSize * 0.2);
-    const limit = overflow + visibleMargin;
-    return Math.max(-limit, Math.min(limit, offset));
+    return Math.max(-overflow, Math.min(overflow, offset));
 }
 
 export function calculateZoomOffset(offset, anchor, currentZoom, nextZoom) {
