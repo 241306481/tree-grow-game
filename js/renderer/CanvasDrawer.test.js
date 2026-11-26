@@ -92,6 +92,54 @@ test('legal destination areas receive a translucent teal polygon overlay', () =>
         'the base fill and legal overlay are composited separately');
 });
 
+test('portal links and midpoint markers are drawn only when enabled', () => {
+    const { drawer, calls } = createDrawer();
+    const areas = [
+        { id: 1, vertices: [[0, 0], [50, 0], [50, 100], [0, 100]], center: [25, 50] },
+        { id: 2, vertices: [[50, 0], [100, 0], [100, 100], [50, 100]], center: [75, 50] }
+    ];
+    drawer.setPortals({
+        '1:2': { a1: 1, a2: 2, p1: [50, 40], p2: [50, 60], length: 20 }
+    });
+
+    drawer.renderMap(areas);
+    assert.equal(calls.some(call => call.name === 'setLineDash' && call.args[0]?.length), false,
+        'connection lines stay hidden by default');
+
+    calls.length = 0;
+    drawer.setShowConnections(true);
+    drawer.renderMap(areas);
+    assert.ok(calls.some(call => call.name === 'setLineDash' &&
+        Array.isArray(call.args[0]) && call.args[0].length > 0),
+    'enabled connections draw a dashed center-to-center route');
+    assert.ok(calls.some(call => call.name === 'arc' &&
+        call.args[0] === 50 && call.args[1] === 50),
+    'the shared boundary midpoint receives a marker');
+});
+
+test('setLogicalSize scales oversized maps while preserving world coordinates', () => {
+    const { drawer, calls } = createDrawer();
+    drawer.mapCanvas.getContext = () => drawer.mapCtx;
+    const result = drawer.setLogicalSize(4800, 3200);
+    assert.equal(result.scale, 0.5);
+    assert.equal(result.width, 2400);
+    assert.equal(result.height, 1600);
+    assert.equal(drawer.canvas.width, 2400);
+    assert.equal(drawer.canvas.height, 1600);
+    assert.equal(drawer.mapCanvas.width, 2400);
+    assert.equal(drawer.mapCanvas.height, 1600);
+    assert.equal(drawer.worldWidth, 4800);
+    assert.equal(drawer.worldHeight, 3200);
+    assert.equal(drawer.renderScale, 0.5);
+    drawer.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1200, height: 800 });
+    assert.deepEqual(drawer.getLogicalPoint(600, 400), { x: 2400, y: 1600 });
+
+    calls.length = 0;
+    drawer.renderMap([{ id: 1, vertices: [[0, 0], [80, 0], [80, 80], [0, 80]], center: [40, 40] }]);
+    assert.ok(calls.some(call => call.name === 'scale' && call.args[0] === 0.5 && call.args[1] === 0.5),
+        'the map is drawn in scaled world coordinates');
+});
+
 test('canvas display size fits the available viewport without changing logical resolution', () => {
     const canvas = { width: 1800, height: 1200, style: {} };
     const drawer = Object.create(CanvasDrawer.prototype);

@@ -2,15 +2,15 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script>try{var savedTheme=localStorage.getItem('treeGrow:theme');if(savedTheme==='light'||savedTheme==='dark')document.documentElement.dataset.theme=savedTheme;}catch(error){}</script>
-<meta name="theme-color" content="#101722"><title>生长树：图论</title>
+<script>try{var savedTheme=localStorage.getItem('treeGrow:theme');document.documentElement.dataset.theme=savedTheme==='dark'?'dark':'light';}catch(error){document.documentElement.dataset.theme='light';}</script>
+<meta name="theme-color" content="#eef4f1"><title>生长树：图论</title>
 <script type="importmap">
 {"imports":{"d3-delaunay":"./vendor/d3-delaunay.mjs"}}
 </script>
 <link rel="stylesheet" href="./css/style.css">
 </head>
 <body>
-<button id="theme-toggle" class="theme-toggle" type="button" aria-label="切换到浅色模式">浅色模式</button>
+<button id="theme-toggle" class="theme-toggle" type="button" aria-label="切换到深色模式">深色模式</button>
 <main id="app">
 <section id="menu-screen" class="app-screen menu-screen">
 <div class="menu-orbit menu-orbit-one" aria-hidden="true"></div><div class="menu-orbit menu-orbit-two" aria-hidden="true"></div>
@@ -27,12 +27,19 @@
 <button id="replay-menu-btn" class="button button-secondary">对局回放</button>
 <button id="load-menu-btn" class="button button-secondary">读取存档</button>
 <button id="rules-menu-btn" class="button button-text">游戏说明</button>
+<button id="settings-menu-btn" class="button button-text">设置</button>
 </nav>
 <section id="rules-panel" class="rules-panel" hidden>
 <div class="rules-panel-heading"><h2>游戏目标</h2><button id="close-rules-btn" class="icon-button" aria-label="关闭游戏说明">×</button></div>
 <p>通过生长节点扩展树状结构，争夺地图区域，并利用图结构攻击对手。</p>
 <ul><li>进入敌方基地，或摧毁对方全部根节点即可获胜。</li><li>选择己方可生长节点，地图会标出合法目标区域。</li><li>不同节点结构受到攻击时会产生不同战斗结果。</li></ul>
 <p class="rules-note">完整规则请查看仓库中的 GAME-RULES.md。</p>
+</section>
+<section id="settings-panel" class="rules-panel settings-panel" hidden>
+<div class="rules-panel-heading"><h2>快捷键与显示</h2><button id="close-settings-btn" class="icon-button" aria-label="关闭设置">×</button></div>
+<div class="settings-row"><div><strong>显示区块连接</strong><p>在地图上标出相邻区块的连接线，狭窄通道也能看清。</p></div><label class="settings-switch"><input id="show-connections-toggle" type="checkbox"><span class="settings-switch-track" aria-hidden="true"></span></label></div>
+<div class="settings-row"><div><strong>启用游戏内快捷键</strong><p>使用 P / E / U / S / R / M 等按键快速操作。</p></div><label class="settings-switch"><input id="enable-shortcuts-toggle" type="checkbox" checked><span class="settings-switch-track" aria-hidden="true"></span></label></div>
+<button id="settings-shortcuts-btn" class="button button-secondary settings-shortcuts-button" type="button">查看快捷键</button>
 </section>
 <footer class="menu-footer"><span>TREE GROW · STRATEGY / GRAPH THEORY</span><nav class="menu-links" aria-label="项目链接"><a href="https://github.com/zshebjtzs/tree-grow-game" target="_blank" rel="noopener noreferrer">项目仓库</a><a href="https://github.com/zshebjtzs" target="_blank" rel="noopener noreferrer">开发者 GitHub</a></nav></footer>
 </div></section>
@@ -179,10 +186,10 @@
 <section id="game-screen" class="game-screen" hidden>
 <header id="ui-header" class="game-header">
 <div class="game-brand"><span class="brand-symbol">枝</span><div><strong>生长树：图论</strong><small>STRATEGY MATCH</small></div></div>
-<div id="game-status-area"><div class="status-row"><div class="live-controls" aria-label="实时对战设置"><label class="live-control">红方<select id="live-red-controller" aria-label="红方控制"><option value="human">人工</option><option value="ai">AI</option></select></label><label class="live-control">红方难度<select id="live-red-difficulty-select" aria-label="红方 AI 难度"><option value="beginner">入门</option><option value="easy">简单</option><option value="medium" selected>普通</option><option value="advanced">进阶</option><option value="hard">困难</option><option value="expert">专家</option></select></label><label class="live-control">蓝方<select id="live-blue-controller" aria-label="蓝方控制"><option value="human">人工</option><option value="ai">AI</option></select></label><label class="live-control">蓝方难度<select id="live-blue-difficulty-select" aria-label="蓝方 AI 难度"><option value="beginner">入门</option><option value="easy">简单</option><option value="medium" selected>普通</option><option value="advanced">进阶</option><option value="hard">困难</option><option value="expert">专家</option></select></label><span id="extra-live-controls" class="extra-live-controls"></span><label class="live-control">推进<select id="live-advance-mode-select" aria-label="回合推进方式"><option value="auto" selected>自动</option><option value="manual">手动</option></select></label></div><span class="status-chip" id="mode-indicator">双人对战</span><span class="status-chip" id="map-seed-chip" hidden>种子 --</span><span class="status-chip red-chip">红方节点 <strong id="red-node-count">0</strong></span><span class="status-chip blue-chip">蓝方节点 <strong id="blue-node-count">0</strong></span><span id="extra-player-chips"></span><div id="game-ai-manager" class="game-ai-manager" hidden><span class="game-ai-manager-label">AI 席位</span><select id="game-ai-side-select" class="game-ai-side-select" aria-label="选择要加入或剔除的 AI 阵营"></select><button id="game-add-ai-btn" class="game-ai-action" type="button">加入</button><button id="game-remove-ai-btn" class="game-ai-action" type="button">剔除</button></div></div><div class="turn-controls"><div id="turnIndicator">准备开局</div><div class="audio-controls" aria-label="音效设置"><button id="audio-mute-btn" class="toolbar-button audio-mute-button" type="button" aria-pressed="false">音效：开</button><label class="audio-volume-label" for="audio-volume">音量</label><input id="audio-volume" class="audio-volume" type="range" min="0" max="1" step="0.05" value="0.32" aria-label="音效音量"></div><button id="pauseBtn" class="toolbar-button" disabled>暂停</button><button id="saveBtn" class="toolbar-button">保存</button><button id="loadBtn" class="toolbar-button">读档</button><button id="rejoin-btn" class="toolbar-button" type="button" hidden>重入阵亡方</button><button id="restartBtn" class="toolbar-button">重开</button><button id="menuBtn" class="toolbar-button">主菜单</button><button id="undo-red-btn" class="toolbar-button undo-button" type="button" hidden>红方悔棋</button><button id="undo-blue-btn" class="toolbar-button undo-button" type="button" hidden>蓝方悔棋</button><button id="undo-player-btn" class="toolbar-button undo-button" type="button" hidden>悔棋</button><button id="endTurn" class="toolbar-button toolbar-primary" disabled>跳过回合</button></div></div>
+<div id="game-status-area"><div class="status-row"><div class="live-controls" aria-label="实时对战设置"><label class="live-control">红方<select id="live-red-controller" aria-label="红方控制"><option value="human">人工</option><option value="ai">AI</option></select></label><label class="live-control">红方难度<select id="live-red-difficulty-select" aria-label="红方 AI 难度"><option value="beginner">入门</option><option value="easy">简单</option><option value="medium" selected>普通</option><option value="advanced">进阶</option><option value="hard">困难</option><option value="expert">专家</option></select></label><label class="live-control">蓝方<select id="live-blue-controller" aria-label="蓝方控制"><option value="human">人工</option><option value="ai">AI</option></select></label><label class="live-control">蓝方难度<select id="live-blue-difficulty-select" aria-label="蓝方 AI 难度"><option value="beginner">入门</option><option value="easy">简单</option><option value="medium" selected>普通</option><option value="advanced">进阶</option><option value="hard">困难</option><option value="expert">专家</option></select></label><span id="extra-live-controls" class="extra-live-controls"></span><label class="live-control">推进<select id="live-advance-mode-select" aria-label="回合推进方式"><option value="auto" selected>自动</option><option value="manual">手动</option></select></label></div><span class="status-chip" id="mode-indicator">双人对战</span><span class="status-chip" id="map-seed-chip" hidden>种子 --</span><span class="status-chip red-chip">红方节点 <strong id="red-node-count">0</strong></span><span class="status-chip blue-chip">蓝方节点 <strong id="blue-node-count">0</strong></span><span id="extra-player-chips"></span><div id="game-ai-manager" class="game-ai-manager" hidden><span class="game-ai-manager-label">AI 席位</span><select id="game-ai-side-select" class="game-ai-side-select" aria-label="选择要加入或剔除的 AI 阵营"></select><button id="game-add-ai-btn" class="game-ai-action" type="button">加入</button><button id="game-remove-ai-btn" class="game-ai-action" type="button">剔除</button></div></div><div class="turn-controls"><div id="turnIndicator">准备开局</div><div class="audio-controls" aria-label="音效设置"><button id="audio-mute-btn" class="toolbar-button audio-mute-button" type="button" aria-pressed="false">音效：开</button><label class="audio-volume-label" for="audio-volume">音量</label><input id="audio-volume" class="audio-volume" type="range" min="0" max="1" step="0.05" value="0.32" aria-label="音效音量"></div><button id="pauseBtn" class="toolbar-button" disabled>暂停</button><button id="saveBtn" class="toolbar-button">保存</button><button id="loadBtn" class="toolbar-button">读档</button><button id="rejoin-btn" class="toolbar-button" type="button" hidden>重入阵亡方</button><button id="restartBtn" class="toolbar-button">重开</button><button id="menuBtn" class="toolbar-button">主菜单</button><button id="shortcut-help-btn" class="toolbar-button" type="button" title="键盘快捷键 (?)" aria-keyshortcuts="?">快捷键</button><button id="undo-red-btn" class="toolbar-button undo-button" type="button" hidden>红方悔棋</button><button id="undo-blue-btn" class="toolbar-button undo-button" type="button" hidden>蓝方悔棋</button><button id="undo-player-btn" class="toolbar-button undo-button" type="button" hidden>悔棋</button><button id="endTurn" class="toolbar-button toolbar-primary" disabled>跳过回合</button></div></div>
 </header>
-<div class="game-stage"><div class="stage-caption"><span class="stage-indicator"></span><span id="stage-caption-text">基地部署</span><span class="stage-caption-note">默认完整显示 · 可缩放查看细节</span><div class="map-zoom-controls"><button id="viewport-mode-btn" class="zoom-button viewport-mode-button" type="button" aria-pressed="false">解锁地图</button><button id="zoom-out-btn" class="zoom-button" aria-label="缩小地图">−</button><span id="zoom-level" class="zoom-level">100%</span><button id="zoom-in-btn" class="zoom-button" aria-label="放大地图">+</button><button id="fit-map-btn" class="zoom-button fit-button">适应窗口</button><button id="reset-viewport-btn" class="zoom-button fit-button" type="button">恢复默认</button></div></div><div id="canvas-container" data-viewport-mode="locked"><span id="viewport-mode-hint" class="viewport-mode-hint">锁定状态：点击地图进行游戏操作</span>
-<span id="fullscreen-tip" class="fullscreen-tip" role="status">建议按 F11 进入全屏模式，以获得更大的地图视野和更好的游戏体验。</span><canvas id="gameCanvas" width="1800" height="1200" aria-label="生长树对局地图，地图已锁定，可进行游戏操作"></canvas></div><div class="game-footer" aria-label="对局信息面板">
+<div class="game-stage"><div class="stage-caption"><span class="stage-indicator"></span><span id="stage-caption-text">基地部署</span><span class="stage-caption-note">默认完整显示 · 可缩放查看细节</span><div class="map-zoom-controls"><button id="viewport-mode-btn" class="zoom-button viewport-mode-button" type="button" aria-pressed="false">解锁地图</button><button id="zoom-out-btn" class="zoom-button" aria-label="缩小地图">−</button><span id="zoom-level" class="zoom-level">100%</span><button id="zoom-in-btn" class="zoom-button" aria-label="放大地图">+</button><button id="fit-map-btn" class="zoom-button fit-button">适应窗口</button><button id="reset-viewport-btn" class="zoom-button fit-button" type="button">恢复默认</button><button id="connection-toggle-btn" class="zoom-button fit-button" type="button" aria-pressed="false" title="显示或隐藏相邻区块连接">显示连接</button></div></div><div id="canvas-container" data-viewport-mode="locked"><span id="viewport-mode-hint" class="viewport-mode-hint">锁定状态：点击地图进行游戏操作</span>
+<span id="fullscreen-tip" class="fullscreen-tip" role="status">建议按 F11 进入全屏模式，以获得更大的地图视野和更好的游戏体验。</span><canvas id="gameCanvas" width="1800" height="1200" tabindex="0" aria-keyshortcuts="P E U S R M Escape ?" aria-label="生长树对局地图，地图已锁定，可进行游戏操作"></canvas><div id="pause-overlay" class="board-pause-overlay" hidden><div class="pause-card" role="status"><p class="eyebrow">MATCH PAUSED</p><h2>对局已暂停</h2><p>点击继续恢复对局，或按 <kbd>P</kbd> 继续。</p><button id="resume-pause-btn" class="button button-primary" type="button">继续对局</button></div></div></div><div class="game-footer" aria-label="对局信息面板">
 <section class="info-slot info-slot-ai" aria-label="AI 行动分析">
 <div class="info-slot-heading">AI 行动分析</div>
 <div class="info-slot-content"><p class="slot-empty-state">等待 AI 决策信息</p>
@@ -283,6 +290,22 @@
     </aside>
 </div>
 </section>
+<div id="shortcut-overlay" class="shortcut-overlay" role="dialog" aria-modal="true" aria-label="键盘快捷键" hidden>
+<div class="shortcut-panel">
+<div class="shortcut-panel-heading"><div><p class="eyebrow">KEYBOARD SHORTCUTS</p><h2>键盘快捷键</h2></div><button id="shortcut-close-btn" class="icon-button" type="button" aria-label="关闭快捷键面板">×</button></div>
+<p class="shortcut-note">点击棋盘或按 <kbd>Tab</kbd> 聚焦画布后使用。输入框或下拉框获得焦点时，快捷键不会触发；可在主菜单“设置”中关闭。</p>
+<dl class="shortcut-list">
+<div><dt><kbd>P</kbd></dt><dd>暂停 / 继续对局</dd></div>
+<div><dt><kbd>E</kbd></dt><dd>跳过当前回合</dd></div>
+<div><dt><kbd>U</kbd></dt><dd>悔棋（当前可用方）</dd></div>
+<div><dt><kbd>S</kbd></dt><dd>保存对局存档</dd></div>
+<div><dt><kbd>R</kbd></dt><dd>使用新地图重新开始</dd></div>
+<div><dt><kbd>M</kbd></dt><dd>返回主菜单</dd></div>
+<div><dt><kbd>Esc</kbd></dt><dd>取消选择 / 暂停或继续</dd></div>
+<div><dt><kbd>?</kbd></dt><dd>显示 / 隐藏本面板</dd></div>
+</dl>
+</div>
+</div>
 </main>
 <script type="module" src="./js/main.js"></script>
 </body></html>

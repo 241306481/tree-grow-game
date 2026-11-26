@@ -53,6 +53,11 @@ export class TutorialController {
         try { localStorage.setItem(PROGRESS_KEY, String(this.index)); } catch { /* Storage may be unavailable. */ }
     }
 
+    setShowConnections(visible) {
+        this.drawer.setShowConnections(visible);
+        if (this.session && !this.screen.hidden) this.render();
+    }
+
     open() {
         this.screen.hidden = false;
         this.startLesson();
@@ -107,6 +112,7 @@ export class TutorialController {
                 ));
             }
         }
+        this.drawer.setPortals(runtime.mapManager.portals);
         this.drawer.renderMap(runtime.mapAreas, runtime.redBaseId, runtime.blueBaseId,
             runtime.mapManager.shortEdges || [], this.legalAreaIds, null,
             ['attack', 'combat'].includes(LESSONS[this.index].mode) ? runtime.lessonTargetAreaId ?? (LESSONS[this.index].mode === 'attack' ? runtime.blueBaseId : null) : null);

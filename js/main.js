@@ -81,6 +81,7 @@ let baseSelectionOrder = [];
 let baseSelectionIndex = 0;
 let selectedNodeId = null;
 let legalAreaIds = new Set();
+let shortcutReturnFocus = null;
 
 let dyingNodes = [];
 let isAnimating = false;
@@ -312,6 +313,11 @@ const menuScreen = document.getElementById('menu-screen');
 const setupScreen = document.getElementById('setup-screen');
 const gameScreen = document.getElementById('game-screen');
 const fullscreenTip = document.getElementById('fullscreen-tip');
+const shortcutHelpBtn = document.getElementById('shortcut-help-btn');
+const shortcutOverlay = document.getElementById('shortcut-overlay');
+const shortcutCloseBtn = document.getElementById('shortcut-close-btn');
+const pauseOverlay = document.getElementById('pause-overlay');
+const resumePauseBtn = document.getElementById('resume-pause-btn');
 function syncFullscreenTip() {
     if (!fullscreenTip) return;
     // F11 browser fullscreen usually resizes the page viewport without
@@ -377,6 +383,13 @@ const backToMenuBtn = document.getElementById('back-to-menu-btn');
 const rulesMenuBtn = document.getElementById('rules-menu-btn');
 const rulesPanel = document.getElementById('rules-panel');
 const closeRulesBtn = document.getElementById('close-rules-btn');
+const settingsMenuBtn = document.getElementById('settings-menu-btn');
+const settingsPanel = document.getElementById('settings-panel');
+const closeSettingsBtn = document.getElementById('close-settings-btn');
+const showConnectionsToggle = document.getElementById('show-connections-toggle');
+const enableShortcutsToggle = document.getElementById('enable-shortcuts-toggle');
+const settingsShortcutsBtn = document.getElementById('settings-shortcuts-btn');
+const connectionToggleBtn = document.getElementById('connection-toggle-btn');
 const lanScreen = document.getElementById('lan-screen');
 const lanMenuBtn = document.getElementById('lan-menu-btn');
 const lanBackBtn = document.getElementById('lan-back-btn');
@@ -437,8 +450,25 @@ function applyTheme(theme, persist = false) {
 function toggleTheme() {
     applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light', true);
 }
-applyTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
 themeToggle?.addEventListener('click', toggleTheme);
+const CONNECTIONS_KEY = 'treeGrow:showConnections';
+const SHORTCUTS_ENABLED_KEY = 'treeGrow:shortcutsEnabled';
+function readBooleanSetting(key, fallback) {
+    try {
+        const value = localStorage.getItem(key);
+        return value === null ? fallback : value === 'true';
+    } catch (error) {
+        return fallback;
+    }
+}
+function writeBooleanSetting(key, value) {
+    try { localStorage.setItem(key, value ? 'true' : 'false'); } catch (error) { /* Storage may be unavailable. */ }
+}
+let showConnections = readBooleanSetting(CONNECTIONS_KEY, false);
+let shortcutsEnabled = readBooleanSetting(SHORTCUTS_ENABLED_KEY, true);
+drawer.setShowConnections(showConnections);
+replayDrawer.setShowConnections(showConnections);
 const actionFeedback = document.getElementById('action-feedback');
 const combatExplanation = document.getElementById('combat-explanation');
 const combatExplanationTitle = document.getElementById('combat-explanation-title');
@@ -1503,6 +1533,7 @@ function updateUI() {
     if (liveControls) liveControls.hidden = lanMatch;
     updateLiveAIControls();
     if (pauseBtn) { pauseBtn.textContent = isPaused ? '继续' : '暂停'; pauseBtn.disabled = lanMatch || gamePhase !== 'playing' || game.isGameOver || isAnimating || isAIThinking; }
+    if (pauseOverlay) { pauseOverlay.hidden = !isPaused; if (resumePauseBtn) resumePauseBtn.disabled = !pauseBtn || pauseBtn.disabled; }
     if (saveBtn) saveBtn.disabled = lanMatch;
     if (loadBtn) loadBtn.disabled = lanMatch;
     if (restartBtn) restartBtn.disabled = lanMatch || isAnimating || isAIThinking;
@@ -2088,6 +2119,7 @@ function showAppScreen(screen) {
     resultScreen.hidden = screen !== 'result';
     replayScreen.hidden = screen !== 'replay';
     document.body.dataset.screen = screen;
+    if (screen !== 'game') closeShortcuts();
     if (screen === 'game') requestAnimationFrame(() => fitGameCanvas());
     if (screen === 'replay' && replaySession) requestAnimationFrame(() => fitReplayCanvas());
     if (screen === 'menu') updateMenuUI();
@@ -3010,6 +3042,14 @@ async function commitReplaySeek(step, { animateAdjacent = true } = {}) {
     return true;
 }
 
+function renderReplayMap() {
+    if (!replayMapAreas || !replayMapManager) return;
+    const bases = replayBaseIds();
+    replayDrawer.setPortals(replayMapManager.portals);
+    replayDrawer.renderMap(replayMapAreas, bases.red ?? null, bases.blue ?? null,
+        [], new Set(), null, null, bases);
+}
+
 function installValidatedReplay(validated, fileName = '存档') {
     replaySeekToken++;
     replayNavigation.clear();
@@ -3025,9 +3065,7 @@ function installValidatedReplay(validated, fileName = '存档') {
     replayMetadata = validated.metadata;
     replayDrawer.setMode('locked');
     replayDrawer.resetViewport();
-    const bases = replayBaseIds();
-    replayDrawer.renderMap(replayMapAreas, bases.red ?? null, bases.blue ?? null,
-        [], new Set(), null, null, bases);
+    renderReplayMap();
     replaySpeedSelect.value = '1';
     replayContent.hidden = false;
     replayEmpty.hidden = true;
@@ -3385,6 +3423,7 @@ function beginNewMatch(configOverride = null) {
 
 newGameBtn.addEventListener('click', () => {
     rulesPanel.hidden = true;
+    if (settingsPanel) settingsPanel.hidden = true;
     players = defaultPlayers(2);
     teamMode = 'ffa';
     sideControllers = { red: 'human', blue: 'human' };
@@ -3409,8 +3448,55 @@ newGameBtn.addEventListener('click', () => {
     showAppScreen('setup');
 });
 backToMenuBtn.addEventListener('click', () => showAppScreen('menu'));
-rulesMenuBtn.addEventListener('click', () => { rulesPanel.hidden = !rulesPanel.hidden; });
+rulesMenuBtn.addEventListener('click', () => {
+    const willOpen = rulesPanel.hidden;
+    rulesPanel.hidden = !willOpen;
+    if (willOpen && settingsPanel) settingsPanel.hidden = true;
+});
 closeRulesBtn.addEventListener('click', () => { rulesPanel.hidden = true; });
+function syncSettingsControls() {
+    if (showConnectionsToggle) showConnectionsToggle.checked = showConnections;
+    if (enableShortcutsToggle) enableShortcutsToggle.checked = shortcutsEnabled;
+    if (connectionToggleBtn) {
+        connectionToggleBtn.setAttribute('aria-pressed', String(showConnections));
+        connectionToggleBtn.textContent = showConnections ? '隐藏连接' : '显示连接';
+    }
+}
+function applyShowConnections(value, { persist = true, rerender = true } = {}) {
+    showConnections = Boolean(value);
+    if (persist) writeBooleanSetting(CONNECTIONS_KEY, showConnections);
+    drawer.setShowConnections(showConnections);
+    replayDrawer.setShowConnections(showConnections);
+    tutorialController?.setShowConnections(showConnections);
+    syncSettingsControls();
+    if (!rerender) return;
+    if (!gameScreen.hidden && mapAreas.length) renderGame();
+    if (!replayScreen.hidden && replaySession) {
+        renderReplayMap();
+        renderReplayPosition(replaySession.getCurrentSnapshotView(), replaySession.currentStep);
+    }
+}
+settingsMenuBtn?.addEventListener('click', () => {
+    const willOpen = settingsPanel?.hidden;
+    if (settingsPanel) settingsPanel.hidden = !willOpen;
+    if (willOpen) {
+        rulesPanel.hidden = true;
+        settingsPanel?.scrollIntoView?.({ block: 'nearest' });
+    }
+});
+closeSettingsBtn?.addEventListener('click', () => { if (settingsPanel) settingsPanel.hidden = true; });
+showConnectionsToggle?.addEventListener('change', event => {
+    applyShowConnections(event.target.checked);
+});
+enableShortcutsToggle?.addEventListener('change', event => {
+    shortcutsEnabled = Boolean(event.target.checked);
+    writeBooleanSetting(SHORTCUTS_ENABLED_KEY, shortcutsEnabled);
+    syncSettingsControls();
+});
+settingsShortcutsBtn?.addEventListener('click', openShortcuts);
+connectionToggleBtn?.addEventListener('click', () => {
+    applyShowConnections(!showConnections);
+});
 continueGameBtn.addEventListener('click', () => {
     try {
         const data = JSON.parse(localStorage.getItem(LAST_MATCH_KEY) || 'null');
@@ -3493,8 +3579,10 @@ const tutorialController = new TutorialController({
 });
 document.getElementById('tutorial-menu-btn').addEventListener('click', () => {
     rulesPanel.hidden = true;
+    if (settingsPanel) settingsPanel.hidden = true;
     showAppScreen('menu');
     menuScreen.hidden = true;
+    tutorialController.setShowConnections(showConnections);
     tutorialController.open();
 });
 
@@ -3807,8 +3895,80 @@ menuBtn.addEventListener('click', () => {
     if (!confirm('返回主菜单？当前对局会自动保存，可从主菜单继续。')) return;
     isPaused = false; selectedNodeId = null; showAppScreen('menu');
 });
+function openShortcuts() {
+    if (!shortcutOverlay) return;
+    shortcutReturnFocus = document.activeElement;
+    shortcutOverlay.hidden = false;
+    shortcutCloseBtn?.focus();
+}
+function closeShortcuts() {
+    if (!shortcutOverlay || shortcutOverlay.hidden) return;
+    shortcutOverlay.hidden = true;
+    if (shortcutReturnFocus && shortcutReturnFocus.isConnected && typeof shortcutReturnFocus.focus === 'function') {
+        shortcutReturnFocus.focus();
+    }
+    shortcutReturnFocus = null;
+}
+function toggleShortcuts() {
+    if (!shortcutOverlay) return;
+    if (shortcutOverlay.hidden) openShortcuts();
+    else closeShortcuts();
+}
+function isEditableShortcutTarget(target) {
+    return target instanceof Element && Boolean(target.closest('input, select, textarea, [contenteditable="true"]'));
+}
+function triggerShortcutButton(button) {
+    if (!button || button.hidden || button.disabled) return false;
+    button.click();
+    return true;
+}
+shortcutHelpBtn?.addEventListener('click', toggleShortcuts);
+shortcutCloseBtn?.addEventListener('click', closeShortcuts);
+shortcutOverlay?.addEventListener('click', event => {
+    if (event.target === shortcutOverlay) closeShortcuts();
+});
+resumePauseBtn?.addEventListener('click', () => {
+    if (pauseBtn && !pauseBtn.disabled) pauseBtn.click();
+});
 document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !gameScreen.hidden && pauseBtn && !pauseBtn.disabled) pauseBtn.click();
+    if (event.key === 'Escape' && shortcutOverlay && !shortcutOverlay.hidden) {
+        event.preventDefault();
+        closeShortcuts();
+        return;
+    }
+    if (gameScreen.hidden || isEditableShortcutTarget(event.target)) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!shortcutsEnabled) return;
+    if (event.key === '?') {
+        event.preventDefault();
+        toggleShortcuts();
+        return;
+    }
+    if (shortcutOverlay && !shortcutOverlay.hidden) return;
+    if (event.repeat) return;
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        if (selectedNodeId !== null) {
+            selectedNodeId = null;
+            legalAreaIds = new Set();
+            hoverAreaId = null;
+            updateUI();
+            renderGame();
+            showFeedback('已取消当前选择。', 'info', 1200);
+        } else if (pauseBtn && !pauseBtn.disabled) {
+            pauseBtn.click();
+        }
+        return;
+    }
+    const key = event.key.toLowerCase();
+    if (key === 'p') { event.preventDefault(); triggerShortcutButton(pauseBtn); }
+    else if (key === 'e') { event.preventDefault(); triggerShortcutButton(endTurnBtn); }
+    else if (key === 'u') {
+        event.preventDefault();
+        if (!triggerShortcutButton(undoPlayerBtn)) showFeedback('当前无法悔棋。', 'warning', 1400);
+    } else if (key === 's') { event.preventDefault(); triggerShortcutButton(saveBtn); }
+    else if (key === 'r') { event.preventDefault(); triggerShortcutButton(restartBtn); }
+    else if (key === 'm') { event.preventDefault(); triggerShortcutButton(menuBtn); }
 });
 
 for (const button of [audioMuteBtn, replayAudioMuteBtn]) {
@@ -3892,6 +4052,7 @@ function refreshLegalAreaHighlights() {
 function renderGame() {
     refreshLegalAreaHighlights();
     // 将地图拓扑与合法目标区域交给绘制层；规则仍由 RuleEngine 独占。
+    drawer.setPortals(mapManager.portals);
     drawer.renderMap(
         mapAreas,
         redBaseId,
@@ -4041,5 +4202,6 @@ if ('ResizeObserver' in window && canvasContainer) {
 }
 updateViewportModeUI();
 updateZoomUI();
+applyShowConnections(showConnections, { persist: false, rerender: false });
 document.documentElement.dataset.treeGrowAppReady = 'true';
 document.documentElement.dataset.treeGrowAiWorkerAvailable = String(!!aiWorker);
