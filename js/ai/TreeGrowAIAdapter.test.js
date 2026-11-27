@@ -45,6 +45,11 @@ test('AI simulation matches authoritative combat cascade that destroys an entire
     const combat = resolveCombat(authoritative, attackNode, defender);
     authoritative.deleteNodes(combat.nodesToDelete);
     if (combat.freezeTargetId) authoritative.getNode(combat.freezeTargetId).isFrozen = true;
+    for (const owner of authoritative.turnOrder) {
+        if (!authoritative.getPlayerRootNodes(owner).length && !authoritative.isPlayerEliminated(owner)) {
+            authoritative.eliminatePlayer(owner);
+        }
+    }
     authoritative.isGameOver = !authoritative.getPlayerRootNodes('red').length;
     if (!authoritative.isGameOver) {
         for (const node of authoritative.getAliveNodesByOwner('blue')) node.isFrozen = false;

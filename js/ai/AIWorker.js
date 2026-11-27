@@ -2,6 +2,7 @@
 import { AIController } from './AIController.js';
 import { DIFFICULTY_LEVELS, getDifficultyProfile } from './DifficultyProfiles.js';
 import { AI_MODES, createAIAdapter } from './AIAdapterRegistry.js';
+import { isPlayerId } from '../game/PlayerConfig.js';
 
 console.log('【AI 追踪 0】AIWorker 脚本已被浏览器成功加载！');
 
@@ -34,7 +35,8 @@ self.onmessage = function(event) {
         }
         const {
             gameStateData, adjacency, areaCenters, difficulty,
-            playerSide, redBaseId, blueBaseId, mode = 'tree-grow'
+            playerSide, redBaseId, blueBaseId, baseIds: rawBaseIds,
+            mode = 'tree-grow'
         } = request;
 
         if (!gameStateData || typeof gameStateData !== 'object' ||
@@ -42,14 +44,35 @@ self.onmessage = function(event) {
             !Array.isArray(areaCenters) ||
             !areaCenters.every(center => Array.isArray(center) && center.length >= 2 &&
                 Number.isFinite(center[0]) && Number.isFinite(center[1])) ||
-            !['red', 'blue'].includes(playerSide) ||
+            !isPlayerId(playerSide) ||
             !DIFFICULTY_LEVELS.includes(difficulty) ||
             !AI_MODES.includes(mode) ||
-            !Number.isInteger(redBaseId) || !Number.isInteger(blueBaseId)) {
+            !Array.isArray(gameStateData.turnOrder) ||
+            !gameStateData.turnOrder.every(isPlayerId) ||
+            !gameStateData.turnOrder.includes(playerSide)) {
             throw new TypeError('AI 请求数据字段无效');
         }
 
-        const snapshot = { ...gameStateData, redBaseId, blueBaseId };
+        const suppliedBases = rawBaseIds && typeof rawBaseIds === 'object' &&
+            !Array.isArray(rawBaseIds) ? rawBaseIds : {};
+        const baseIds = {};
+        const usedBaseIds = new Set();
+        for (const owner of gameStateData.turnOrder) {
+            const baseId = suppliedBases[owner] ??
+                (owner === 'red' ? redBaseId : owner === 'blue' ? blueBaseId : null);
+            if (!Number.isInteger(baseId) || usedBaseIds.has(baseId)) {
+                throw new TypeError('AI 请求数据字段无效');
+            }
+            baseIds[owner] = baseId;
+            usedBaseIds.add(baseId);
+        }
+
+        const snapshot = {
+            ...gameStateData,
+            baseIds,
+            redBaseId: baseIds.red ?? null,
+            blueBaseId: baseIds.blue ?? null
+        };
         const adapter = createAIAdapter(mode, {
             adjacency,
             areaCenters,

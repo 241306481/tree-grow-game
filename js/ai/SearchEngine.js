@@ -21,6 +21,7 @@ export class SearchEngine {
         passTurn,
         evaluate,
         orderMoves,
+        isMaximizing = null,
         maxDepth,
         timeBudgetMs,
         deadline: sharedDeadline = null,
@@ -71,6 +72,9 @@ export class SearchEngine {
             stats.nodes++;
             if (isTerminal(state) || depth === 0) return evaluate(state);
 
+            const nodeMaximizing = typeof isMaximizing === 'function'
+                ? isMaximizing(state)
+                : maximizing;
             const key = getPositionKey(state);
             const cached = table.get(key);
             const originalAlpha = alpha;
@@ -88,11 +92,11 @@ export class SearchEngine {
             checkBudget();
             if (!moves.length) {
                 const passed = passTurn?.(state, side);
-                return passed ? visit(passed, depth - 1, alpha, beta, !maximizing) : evaluate(state);
+                return passed ? visit(passed, depth - 1, alpha, beta, !nodeMaximizing) : evaluate(state);
             }
-            moves = orderMoves(state, moves, maximizing, checkBudget);
+            moves = orderMoves(state, moves, nodeMaximizing, checkBudget);
             moves = promoteMove(moves, cached?.bestMoveKey);
-            let value = maximizing ? -Infinity : Infinity;
+            let value = nodeMaximizing ? -Infinity : Infinity;
             let bestMoveKey;
 
             for (let index = 0; index < moves.length; index++) {
@@ -105,8 +109,8 @@ export class SearchEngine {
                 // enough siblings to justify the extra bound checks. Keep
                 // low-branching nodes on ordinary alpha-beta to avoid overhead.
                 if (!principalVariationSearch || moves.length < 4 || index === 0) {
-                    childValue = visit(next, depth - 1, alpha, beta, !maximizing);
-                } else if (maximizing) {
+                    childValue = visit(next, depth - 1, alpha, beta, !nodeMaximizing);
+                } else if (nodeMaximizing) {
                     // A narrow window cheaply tests whether this move can beat
                     // the current principal variation. Re-search only when it
                     // improves alpha without already causing a beta cutoff.
@@ -123,11 +127,12 @@ export class SearchEngine {
                     }
                 }
 
-                if ((maximizing && childValue > value) || (!maximizing && childValue < value)) {
+                if ((nodeMaximizing && childValue > value) ||
+                    (!nodeMaximizing && childValue < value)) {
                     value = childValue;
                     bestMoveKey = getMoveKey(move);
                 }
-                if (maximizing) {
+                if (nodeMaximizing) {
                     alpha = Math.max(alpha, value);
                 } else {
                     beta = Math.min(beta, value);

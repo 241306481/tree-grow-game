@@ -1,6 +1,6 @@
 // js/renderer/CanvasDrawer.js
 import { calculateCanvasFit, clampPanOffset, calculateZoomOffset } from './Viewport.js';
-import { playerColor } from '../game/PlayerConfig.js';
+import { playerColor, playerLightColor } from '../game/PlayerConfig.js';
 
 const MAX_RENDER_WIDTH = 2400;
 const MAX_RENDER_HEIGHT = 1600;
@@ -420,9 +420,9 @@ export class CanvasDrawer {
                     const growing = animationState?.type === 'growth' && animationState.nodeId === node.id;
                     const progress = growing ? Math.max(0, Math.min(1, animationState.progress)) : 1;
                     ctx.lineTo(parent.x + (node.x - parent.x) * progress, parent.y + (node.y - parent.y) * progress);
-                    ctx.strokeStyle = node.owner === 'red' ? '#ff9999' : '#99bbff';
+                    ctx.strokeStyle = playerLightColor(node.owner);
                     ctx.lineWidth = (growing ? 4 : 3) * unit;
-                    if (growing) { ctx.shadowColor = node.owner === 'red' ? '#ff7777' : '#7da4ff'; ctx.shadowBlur = 14; }
+                    if (growing) { ctx.shadowColor = playerColor(node.owner); ctx.shadowBlur = 14; }
                     ctx.stroke();
                     if (growing) ctx.shadowBlur = 0;
                 }
@@ -433,7 +433,7 @@ export class CanvasDrawer {
             if (selectedNodeId === node.id) {
                 ctx.beginPath();
                 ctx.arc(node.x, node.y, 20 * unit, 0, Math.PI * 2);
-                ctx.strokeStyle = node.owner === 'red' ? '#ff0000' : '#0000ff';
+                ctx.strokeStyle = playerColor(node.owner);
                 ctx.lineWidth = 3 * unit;
                 ctx.stroke();
             }
@@ -442,10 +442,10 @@ export class CanvasDrawer {
             const progress = growing ? Math.max(0, Math.min(1, animationState.progress)) : 1;
             const eased = 1 - Math.pow(1 - progress, 3);
             ctx.save();
-            if (growing) { ctx.globalAlpha = Math.max(0.15, progress); ctx.shadowColor = node.owner === 'red' ? '#ff7777' : '#7da4ff'; ctx.shadowBlur = 16; }
+            if (growing) { ctx.globalAlpha = Math.max(0.15, progress); ctx.shadowColor = playerColor(node.owner); ctx.shadowBlur = 16; }
             ctx.beginPath();
             ctx.arc(node.x, node.y, (growing ? 12 * eased : 12) * unit, 0, Math.PI * 2);
-            ctx.fillStyle = node.owner === 'red' ? '#ff4d4d' : '#4d79ff';
+            ctx.fillStyle = playerColor(node.owner);
             ctx.fill();
             ctx.strokeStyle = '#000';
             ctx.lineWidth = 1.5 * unit;

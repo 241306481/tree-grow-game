@@ -86,19 +86,30 @@ export class AIController {
         }
         ranked.sort((a, b) => b.score - a.score);
 
-        let selectedMove = this.tacticalAnalyzer.findImmediateWinningMove(ranked, playerSide, bases);
+        const isWinningMove = move => {
+            const next = move._nextState;
+            return Boolean(next?.isGameOver) &&
+                (typeof next.getPlayerRootNodes !== 'function' ||
+                    next.getPlayerRootNodes(playerSide).length > 0);
+        };
+        let selectedMove = this.tacticalAnalyzer.findImmediateWinningMove(
+            ranked, playerSide, bases, isWinningMove
+        );
         let selectionReason = selectedMove ? 'immediate-win' : 'profile-selection';
 
         if (!selectedMove) {
             this._emitProgress({ phase: 'tactics' });
-            // When the opponent has a one-move win, prefer actions that eliminate
+            // When an opponent has a one-move win, prefer actions that eliminate
             // the threat. If no action fully defends, minimize the remaining wins.
             const defenseMoves = this.tacticalAnalyzer.rankDefenses(
                 game, ranked, playerSide, bases,
                 (state, move, side, matchBases) => this._simulateMove(
                     state, move, side, matchBases, { alreadyValidated: true }
                 ),
-                (state, side, matchBases) => this._generateMoves(state, side, matchBases)
+                (state, side, matchBases) => this._generateMoves(state, side, matchBases),
+                (state, side) => typeof this.adapter.getOpponentOwners === 'function'
+                    ? this.adapter.getOpponentOwners(state, side)
+                    : null
             );
             const defenseSet = new Set(defenseMoves);
             const tacticallyRanked = ranked.filter(move => defenseSet.has(move));
@@ -224,6 +235,12 @@ export class AIController {
                 this._generateMoves(state, movingSide, bases),
             passTurn: (state, movingSide) => this._simulatePass(state, movingSide),
             evaluate: state => this._evaluateState(state, side, bases),
+            isMaximizing: state => {
+                const movingSide = this.adapter.getSideToMove(state);
+                return typeof this.adapter.isFriendly === 'function'
+                    ? this.adapter.isFriendly(state, movingSide, side)
+                    : movingSide === side;
+            },
             onProgress: progress => this._emitProgress(progress),
             orderMoves: (state, moves, maximizing, checkBudget) => {
                 // Root moves already carry their scores and prepared child

@@ -18,6 +18,7 @@ import { MatchTracker } from './game/MatchTracker.js';
 import { MatchHistory } from './game/MatchHistory.js';
 import { UndoManager } from './game/UndoManager.js';
 import { createRematchConfig } from './app/RematchConfig.js';
+import { canAddSeat, canRemoveSeat, shouldAutoRejoinSeat } from './game/RosterPolicy.js';
 import { getDifficultyLabel, DIFFICULTY_LEVELS } from './ai/DifficultyProfiles.js';
 import { TutorialController } from './tutorial/TutorialController.js';
 import { ReplaySession } from './replay/ReplaySession.js';
@@ -36,6 +37,10 @@ import {
     controllersFromPlayers, difficultiesFromPlayers, friendlyOwners,
     playerLabel, playerColor, playerLightColor
 } from './game/PlayerConfig.js';
+import {
+    SHORTCUT_DEFINITIONS, displayShortcutKey, normalizeShortcutBindings,
+    resetShortcutBindings, shortcutKeyFromEvent, withShortcutBinding
+} from './settings/ShortcutBindings.js';
 
 // 1. 初始化各模块
 const appState = new AppState();
@@ -316,6 +321,10 @@ const fullscreenTip = document.getElementById('fullscreen-tip');
 const shortcutHelpBtn = document.getElementById('shortcut-help-btn');
 const shortcutOverlay = document.getElementById('shortcut-overlay');
 const shortcutCloseBtn = document.getElementById('shortcut-close-btn');
+const shortcutList = document.getElementById('shortcut-list');
+const shortcutStatus = document.getElementById('shortcut-status');
+const shortcutResetBtn = document.getElementById('shortcut-reset-btn');
+const shortcutDoneBtn = document.getElementById('shortcut-done-btn');
 const pauseOverlay = document.getElementById('pause-overlay');
 const resumePauseBtn = document.getElementById('resume-pause-btn');
 function syncFullscreenTip() {
@@ -427,6 +436,7 @@ const liveControls = document.querySelector('.live-controls');
 const gameAiManager = document.getElementById('game-ai-manager');
 const gameAiSideSelect = document.getElementById('game-ai-side-select');
 const gameAddAiBtn = document.getElementById('game-add-ai-btn');
+const gameAddHumanBtn = document.getElementById('game-add-human-btn');
 const gameRemoveAiBtn = document.getElementById('game-remove-ai-btn');
 const themeToggle = document.getElementById('theme-toggle');
 const THEME_KEY = 'treeGrow:theme';
@@ -454,6 +464,7 @@ applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
 themeToggle?.addEventListener('click', toggleTheme);
 const CONNECTIONS_KEY = 'treeGrow:showConnections';
 const SHORTCUTS_ENABLED_KEY = 'treeGrow:shortcutsEnabled';
+const SHORTCUT_BINDINGS_KEY = 'treeGrow:shortcutBindings';
 function readBooleanSetting(key, fallback) {
     try {
         const value = localStorage.getItem(key);
@@ -465,8 +476,21 @@ function readBooleanSetting(key, fallback) {
 function writeBooleanSetting(key, value) {
     try { localStorage.setItem(key, value ? 'true' : 'false'); } catch (error) { /* Storage may be unavailable. */ }
 }
+function readJsonSetting(key, fallback = null) {
+    try {
+        const value = localStorage.getItem(key);
+        return value === null ? fallback : JSON.parse(value);
+    } catch (error) {
+        return fallback;
+    }
+}
+function writeJsonSetting(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* Storage may be unavailable. */ }
+}
 let showConnections = readBooleanSetting(CONNECTIONS_KEY, false);
 let shortcutsEnabled = readBooleanSetting(SHORTCUTS_ENABLED_KEY, true);
+let shortcutBindings = normalizeShortcutBindings(readJsonSetting(SHORTCUT_BINDINGS_KEY));
+let capturingShortcutAction = null;
 drawer.setShowConnections(showConnections);
 replayDrawer.setShowConnections(showConnections);
 const actionFeedback = document.getElementById('action-feedback');
@@ -964,7 +988,7 @@ function chooseRejoinArea(owner) {
     })[0] || null;
 }
 
-function respawnPlayer(owner, areaOverride = null) {
+function respawnPlayer(owner, areaOverride = null, { announce = true } = {}) {
     const area = areaOverride || chooseRejoinArea(owner);
     if (!area) return false;
     const previousBaseId = baseIds[owner];
@@ -982,7 +1006,9 @@ function respawnPlayer(owner, areaOverride = null) {
         return false;
     }
     matchTracker?.syncAfterMutation(game);
-    showFeedback(`${playerLabel(owner)}阵亡后在区域 ${area.id} 重新加入。`, 'success', 3400);
+    if (announce) {
+        showFeedback(`${playerLabel(owner)}阵亡后在区域 ${area.id} 重新加入。`, 'success', 3400);
+    }
     return true;
 }
 
@@ -1045,30 +1071,41 @@ function resetHistoryForRosterChange() {
     });
 }
 
-function addAIPlayer(owner, { difficulty = null } = {}) {
-    if (isLanGuest() || !PLAYER_IDS.includes(owner) || game.turnOrder.includes(owner)) return false;
+function addPlayerSide(owner, { controller = 'ai', difficulty = null } = {}) {
+    const seatController = controller === 'human' ? 'human' : 'ai';
+    if (!PLAYER_IDS.includes(owner) || game.turnOrder.includes(owner) || isLanGuest()) return false;
     if (!['selectBases', 'playing'].includes(gamePhase) || game.isGameOver) return false;
     if (isAnimating || isAIThinking) {
-        showFeedback('请等待当前动画或 AI 行动结束后再加入 AI。', 'warning', 2800);
+        showFeedback(`请等待当前动画或 AI 行动结束后再加入${seatController === 'ai' ? ' AI' : '人工玩家'}。`, 'warning', 2800);
         return false;
     }
     if (game.turnOrder.length >= MAX_PLAYERS) {
         showFeedback('对局已达到 8 方上限。', 'warning', 2600);
         return false;
     }
+    if (!canAddSeat({
+        side: owner,
+        controller: seatController,
+        turnOrder: game.turnOrder,
+        isLan: isLanMatch(),
+        isLanHost: isLanHost(),
+        maxPlayers: MAX_PLAYERS
+    })) return false;
     const team = teamMode === 'teams' ? nextTeamForNewPlayer() : owner;
-    const aiDifficulty = normalizeDifficulty(
+    const seatDifficulty = normalizeDifficulty(
         difficulty || (isLanMatch() ? lanAiDifficultySelect?.value : activeMatchConfig?.difficulty || 'medium')
     );
     const area = gamePhase === 'playing' ? chooseRejoinArea(owner) : null;
     if (gamePhase === 'playing' && !area) {
-        showFeedback('没有可用空区域，无法加入 AI。', 'warning', 3000);
+        showFeedback(`没有可用空区域，无法加入${seatController === 'ai' ? ' AI' : '人工玩家'}。`, 'warning', 3000);
         return false;
     }
     if (!game.addPlayer(owner, team)) return false;
-    sideControllers = { ...sideControllers, [owner]: 'ai' };
-    sideDifficulties = { ...sideDifficulties, [owner]: aiDifficulty };
-    players = [...players.filter(player => player.id !== owner), { id: owner, team, controller: 'ai', difficulty: aiDifficulty }];
+    sideControllers = { ...sideControllers, [owner]: seatController };
+    sideDifficulties = { ...sideDifficulties, [owner]: seatDifficulty };
+    players = [...players.filter(player => player.id !== owner), {
+        id: owner, team, controller: seatController, difficulty: seatDifficulty
+    }];
     matchTracker?.addSide(owner, game);
 
     if (gamePhase === 'selectBases') {
@@ -1079,12 +1116,12 @@ function addAIPlayer(owner, { difficulty = null } = {}) {
         renderGame();
         persistLastMatch();
         if (isLanHost()) broadcastLanState();
-        showFeedback(`${playerLabel(owner)} AI 已加入对局，等待选择基地。`, 'success', 3400);
+        showFeedback(`${playerLabel(owner)}${seatController === 'ai' ? ' AI' : '人工玩家'} 已加入对局，等待选择基地。`, 'success', 3400);
         maybeAutoChooseBase();
         return true;
     }
 
-    if (!respawnPlayer(owner, area)) {
+    if (!respawnPlayer(owner, area, { announce: false })) {
         matchTracker?.removeSide(owner);
         game.removePlayer(owner);
         const nextControllers = { ...sideControllers };
@@ -1096,7 +1133,7 @@ function addAIPlayer(owner, { difficulty = null } = {}) {
         players = players.filter(player => player.id !== owner);
         updateRuntimeMatchConfig();
         updateUI();
-        showFeedback('没有可用空区域，AI 加入失败。', 'warning', 3200);
+        showFeedback(`没有可用空区域，${seatController === 'ai' ? 'AI' : '人工玩家'}加入失败。`, 'warning', 3200);
         return false;
     }
 
@@ -1109,22 +1146,35 @@ function addAIPlayer(owner, { difficulty = null } = {}) {
     renderGame();
     persistLastMatch();
     if (isLanHost()) broadcastLanState();
-    showFeedback(`${playerLabel(owner)} AI 已加入对局，基地在区域 ${baseIds[owner]}。`, 'success', 3600);
+    showFeedback(`${playerLabel(owner)}${seatController === 'ai' ? ' AI' : '人工玩家'} 已加入对局，基地在区域 ${baseIds[owner]}。`, 'success', 3600);
     if (isAISide(game.currentTurn) && !isAIThinking) triggerAITurn();
     return true;
 }
 
-function removeAIPlayer(owner) {
-    if (isLanGuest() || !isAISide(owner) || !game.turnOrder.includes(owner)) return false;
+function addAIPlayer(owner, options = {}) {
+    return addPlayerSide(owner, { ...options, controller: 'ai' });
+}
+
+function removePlayerSide(owner) {
+    if (isLanGuest() || !game.turnOrder.includes(owner)) return false;
     if (!['selectBases', 'playing'].includes(gamePhase) || game.isGameOver) return false;
     if (isAnimating || isAIThinking) {
-        showFeedback('请等待当前动画或 AI 行动结束后再剔除 AI。', 'warning', 2800);
+        showFeedback('请等待当前动画或 AI 行动结束后再剔除席位。', 'warning', 2800);
         return false;
     }
-    if (game.turnOrder.length <= 2) {
-        showFeedback('至少需要保留两名玩家或 AI 席位。', 'warning', 3000);
+    if (!canRemoveSeat({
+        side: owner,
+        controllers: sideControllers,
+        turnOrder: game.turnOrder,
+        isLan: isLanMatch(),
+        isLanHost: isLanHost()
+    })) {
+        if (game.turnOrder.length <= 2) {
+            showFeedback('至少需要保留两名玩家或 AI 席位。', 'warning', 3000);
+        }
         return false;
     }
+    const removedAI = isAISide(owner);
     matchTracker?.removeSide(owner);
     if (!game.removePlayer(owner)) return false;
     const nextControllers = { ...sideControllers };
@@ -1157,8 +1207,14 @@ function removeAIPlayer(owner) {
         if (!game.isGameOver && isAISide(game.currentTurn) && !isAIThinking) triggerAITurn();
     }
     if (isLanHost()) broadcastLanState();
-    if (!game.isGameOver) showFeedback(`${playerLabel(owner)} AI 已从对局中剔除。`, 'success', 3200);
+    if (!game.isGameOver) {
+        showFeedback(`${playerLabel(owner)}${removedAI ? ' AI' : '人工玩家'} 已从对局中剔除。`, 'success', 3200);
+    }
     return true;
+}
+
+function removeAIPlayer(owner) {
+    return removePlayerSide(owner);
 }
 
 function liveAIControlsVisible() {
@@ -1171,6 +1227,8 @@ function updateLiveAIControls() {
     const visible = liveAIControlsVisible();
     gameAiManager.hidden = !visible;
     if (!visible) return;
+    const label = gameAiManager.querySelector('.game-ai-manager-label');
+    if (label) label.textContent = isLanMatch() ? 'AI 席位' : '席位';
     const previous = gameAiSideSelect.value;
     const entries = PLAYER_IDS.map(id => {
         const inGame = game.turnOrder.includes(id);
@@ -1188,42 +1246,67 @@ function updateLiveAIControls() {
     else gameAiSideSelect.value = (entries.find(entry => entry.status === '空位') || entries.find(entry => entry.status === 'AI') || entries[0]).id;
     const selected = gameAiSideSelect.value;
     const selectedInGame = game.turnOrder.includes(selected);
-    const selectedIsAI = selectedInGame && isAISide(selected);
     const busy = isAnimating || isAIThinking;
+    const seatOptions = {
+        side: selected,
+        turnOrder: game.turnOrder,
+        isLan: isLanMatch(),
+        isLanHost: isLanHost(),
+        maxPlayers: MAX_PLAYERS
+    };
+    const canAddAI = canAddSeat({ ...seatOptions, controller: 'ai' });
+    const canAddHuman = !isLanMatch() && canAddSeat({ ...seatOptions, controller: 'human' });
+    const canRemove = canRemoveSeat({
+        side: selected,
+        controllers: sideControllers,
+        turnOrder: game.turnOrder,
+        isLan: isLanMatch(),
+        isLanHost: isLanHost()
+    });
     if (gameAddAiBtn) {
-        gameAddAiBtn.disabled = busy || selectedInGame || game.turnOrder.length >= MAX_PLAYERS;
+        gameAddAiBtn.disabled = busy || !canAddAI;
         gameAddAiBtn.title = selectedInGame ? '该阵营已在对局中' : '加入所选阵营的 AI';
     }
+    if (gameAddHumanBtn) {
+        gameAddHumanBtn.hidden = isLanMatch();
+        gameAddHumanBtn.disabled = busy || !canAddHuman;
+        gameAddHumanBtn.title = selectedInGame ? '该阵营已在对局中' : '加入所选阵营的人工玩家';
+    }
     if (gameRemoveAiBtn) {
-        gameRemoveAiBtn.disabled = busy || !selectedIsAI || game.turnOrder.length <= 2;
-        gameRemoveAiBtn.title = selectedIsAI ? '从对局中剔除所选 AI' : '请选择一个 AI 阵营';
+        gameRemoveAiBtn.disabled = busy || !canRemove;
+        gameRemoveAiBtn.title = !selectedInGame
+            ? '请选择一个对局中的阵营'
+            : isAISide(selected)
+                ? '从对局中剔除所选 AI'
+                : '从对局中剔除所选人工玩家';
     }
 }
 
-function addLiveAISide(side = gameAiSideSelect?.value) {
+function addLiveSide(side = gameAiSideSelect?.value, controller = 'ai') {
     if (!side || game.turnOrder.includes(side)) return false;
     if (isLanMatch()) {
-        if (!isLanHost()) return false;
+        if (controller !== 'ai' || !isLanHost()) return false;
         addLanAiSide(side);
         return true;
     }
-    return addAIPlayer(side);
+    return addPlayerSide(side, { controller });
 }
 
-function removeLiveAISide(side = gameAiSideSelect?.value) {
-    if (!side || !isAISide(side)) return false;
+function removeLiveSide(side = gameAiSideSelect?.value) {
+    if (!side) return false;
     if (isLanMatch()) {
-        if (!isLanHost()) return false;
+        if (!isLanHost() || !isAISide(side)) return false;
         removeLanAiSide(side);
         return true;
     }
-    return removeAIPlayer(side);
+    return removePlayerSide(side);
 }
 
 function finishIfLastTeam(triggerOwner, { announce = true } = {}) {
     for (const id of game.turnOrder) {
         if (game.getPlayerRootNodes(id).length > 0 || game.isPlayerEliminated(id)) continue;
-        if (allowRejoin && respawnPlayer(id)) continue;
+        if (shouldAutoRejoinSeat({ allowRejoin, controllers: sideControllers, side: id }) &&
+            respawnPlayer(id)) continue;
         game.eliminatePlayer(id);
     }
     const alive = game.getAlivePlayerIds();
@@ -1404,77 +1487,12 @@ function invalidateAIRequest() {
     aiProgress = null;
 }
 
-function findSimpleAIMove(side) {
-    const context = ruleEngine.createGrowthContext(game, side);
-    const enemyAreas = new Set(game.getAliveNodes()
-        .filter(node => !game.isFriendly(node.owner, side))
-        .map(node => node.areaId));
-    const enemyBases = new Set(enemyBaseIdsFor(side));
-    let best = null;
-    for (const parent of game.getAliveNodes().filter(node => game.isFriendly(node.owner, side))) {
-        const isSharedBaseParent = parent.isRoot && parent.owner !== side;
-        if (parent.isFrozen || (parent.isRoot && parent.childrenIds.length > 0 && !isSharedBaseParent)) continue;
-        const areas = ruleEngine.getLegalGrowthAreas(game, parent, mapAreas.map(area => area.id), {
-            ownBaseId: baseIdFor(side), enemyBaseId: null, context
-        });
-        for (const areaId of areas) {
-            const score = (enemyBases.has(areaId) ? 10000 : 0) +
-                (enemyAreas.has(areaId) ? 1000 : 0) -
-                (ruleEngine.adjacency[areaId] || []).length;
-            if (!best || score > best.score) best = { parentNodeId: parent.id, targetAreaId: areaId, score };
-        }
-    }
-    return best;
-}
-
-function triggerSimpleAITurn(aiSide) {
-    isAIThinking = true;
-    aiThinkingSide = aiSide;
-    aiProgress = { phase: 'thinking' };
-    updateUI();
-    setTimeout(() => {
-        if (!isAIThinking || aiThinkingSide !== aiSide || game.currentTurn !== aiSide ||
-            game.isGameOver || gamePhase !== 'playing') return;
-        const move = findSimpleAIMove(aiSide);
-        isAIThinking = false;
-        aiThinkingSide = null;
-        aiProgress = null;
-        if (!move) {
-            showAIExplanation({ summary: `${playerLabel(aiSide)}没有合法行动，自动跳过。`, details: [], stats: [] });
-            performSkipTurn();
-            return;
-        }
-        const beforeActionSnapshot = captureHistorySnapshot();
-        const growthResult = executeGrowthAction({
-            gameState: game,
-            ruleEngine,
-            mapAreas,
-            parentNodeId: move.parentNodeId,
-            targetAreaId: move.targetAreaId,
-            owner: aiSide,
-            ownBaseId: baseIdFor(aiSide),
-            enemyBaseId: null
-        });
-        if (!growthResult.ok) {
-            failAITurn(`AI 行动未通过统一规则验证：${growthResult.reason}`);
-            return;
-        }
-        aiTargetAreaId = move.targetAreaId;
-        showAIExplanation({ summary: `${playerLabel(aiSide)}向区域 #${move.targetAreaId} 生长。`, details: [], stats: [] });
-        processSuccessfulGrowth(growthResult.node, aiSide, beforeActionSnapshot, growthResult.action);
-    }, 300);
-}
-
 // --- 触发 AI 运算 ---
 function triggerAITurn() {
     console.log('【AI 追踪 1】检测到 AI 回合，准备发送消息给 Worker');
     const aiSide = game.currentTurn;
     if (isPaused || isAnimating || awaitingNextTurn || !isAISide(aiSide) ||
         isAIThinking || game.isGameOver || gamePhase !== 'playing') return;
-    if (game.turnOrder.length > 2 || !['red', 'blue'].includes(aiSide)) {
-        triggerSimpleAITurn(aiSide);
-        return;
-    }
     if (!aiWorker) {
         failAITurn('当前环境不支持 AI Worker');
         return;
@@ -1501,7 +1519,8 @@ function triggerAITurn() {
             difficulty: getDifficultyForSide(aiSide),
             playerSide: aiSide,
             redBaseId: redBaseId,
-            blueBaseId: blueBaseId
+            blueBaseId: blueBaseId,
+            baseIds: { ...baseIds }
         });
     } catch (error) {
         failAITurn(error?.message || '无法向 AI Worker 发送请求');
@@ -3497,6 +3516,7 @@ settingsShortcutsBtn?.addEventListener('click', openShortcuts);
 connectionToggleBtn?.addEventListener('click', () => {
     applyShowConnections(!showConnections);
 });
+renderShortcutList();
 continueGameBtn.addEventListener('click', () => {
     try {
         const data = JSON.parse(localStorage.getItem(LAST_MATCH_KEY) || 'null');
@@ -3549,8 +3569,9 @@ lanStartBtn?.addEventListener('click', () => {
 });
 lanAddAiBtn?.addEventListener('click', () => addLanAiSide());
 lanRemoveAiBtn?.addEventListener('click', () => removeLanAiSide());
-gameAddAiBtn?.addEventListener('click', () => addLiveAISide());
-gameRemoveAiBtn?.addEventListener('click', () => removeLiveAISide());
+gameAddAiBtn?.addEventListener('click', () => addLiveSide(undefined, 'ai'));
+gameAddHumanBtn?.addEventListener('click', () => addLiveSide(undefined, 'human'));
+gameRemoveAiBtn?.addEventListener('click', () => removeLiveSide());
 gameAiSideSelect?.addEventListener('change', updateLiveAIControls);
 lanAiFillToggle?.addEventListener('change', updateLanSeatUi);
 lanMaxPlayersSelect?.addEventListener('change', () => {
@@ -3895,14 +3916,93 @@ menuBtn.addEventListener('click', () => {
     if (!confirm('返回主菜单？当前对局会自动保存，可从主菜单继续。')) return;
     isPaused = false; selectedNodeId = null; showAppScreen('menu');
 });
+function setShortcutStatus(message, type = 'info') {
+    if (!shortcutStatus) return;
+    shortcutStatus.textContent = message || '';
+    if (message) shortcutStatus.dataset.type = type;
+    else delete shortcutStatus.dataset.type;
+}
+function renderShortcutList() {
+    if (!shortcutList) return;
+    const fragment = document.createDocumentFragment();
+    for (const definition of SHORTCUT_DEFINITIONS) {
+        const capturing = capturingShortcutAction === definition.id;
+        const row = document.createElement('div');
+        row.dataset.shortcutAction = definition.id;
+        const term = document.createElement('dt');
+        const keyButton = document.createElement('button');
+        keyButton.type = 'button';
+        keyButton.className = 'shortcut-key-button';
+        keyButton.dataset.shortcutAction = definition.id;
+        keyButton.classList.toggle('is-capturing', capturing);
+        keyButton.setAttribute('aria-pressed', String(capturing));
+        keyButton.setAttribute('aria-label', capturing
+            ? `正在修改“${definition.label}”快捷键，请按下新按键`
+            : `修改“${definition.label}”快捷键`);
+        const keyLabel = document.createElement('kbd');
+        keyLabel.textContent = capturing ? '按下新键…' : displayShortcutKey(shortcutBindings[definition.id]);
+        keyButton.appendChild(keyLabel);
+        term.appendChild(keyButton);
+        const description = document.createElement('dd');
+        description.textContent = definition.label;
+        row.append(term, description);
+        fragment.appendChild(row);
+    }
+    shortcutList.replaceChildren(fragment);
+    const canvas = document.getElementById('gameCanvas');
+    if (canvas) {
+        canvas.setAttribute('aria-keyshortcuts', SHORTCUT_DEFINITIONS.map(definition => {
+            const key = shortcutBindings[definition.id];
+            return key === 'Escape' ? 'Escape' : displayShortcutKey(key);
+        }).join(' '));
+    }
+    if (shortcutHelpBtn) {
+        shortcutHelpBtn.title = `键盘快捷键 (${displayShortcutKey(shortcutBindings.help)})`;
+        shortcutHelpBtn.setAttribute('aria-keyshortcuts', shortcutBindings.help);
+    }
+    if (settingsShortcutsBtn) settingsShortcutsBtn.textContent = '管理快捷键';
+}
+function beginShortcutCapture(actionId) {
+    capturingShortcutAction = actionId;
+    renderShortcutList();
+    setShortcutStatus('请按下新的快捷键；按 Esc 取消。');
+    shortcutList?.querySelector(`.shortcut-key-button[data-shortcut-action="${actionId}"]`)?.focus();
+}
+function applyShortcutBinding(actionId, key) {
+    const definition = SHORTCUT_DEFINITIONS.find(item => item.id === actionId);
+    if (!definition) return;
+    const result = withShortcutBinding(shortcutBindings, actionId, key);
+    if (!result.ok) {
+        setShortcutStatus(result.error, 'error');
+        renderShortcutList();
+        return;
+    }
+    shortcutBindings = result.bindings;
+    writeJsonSetting(SHORTCUT_BINDINGS_KEY, shortcutBindings);
+    capturingShortcutAction = null;
+    renderShortcutList();
+    setShortcutStatus(`已设置“${definition.label}”为 ${displayShortcutKey(shortcutBindings[actionId])}。`, 'success');
+}
+function resetShortcutBindingsToDefaults() {
+    shortcutBindings = resetShortcutBindings();
+    writeJsonSetting(SHORTCUT_BINDINGS_KEY, shortcutBindings);
+    capturingShortcutAction = null;
+    renderShortcutList();
+    setShortcutStatus('已恢复默认快捷键。', 'success');
+}
 function openShortcuts() {
     if (!shortcutOverlay) return;
+    capturingShortcutAction = null;
+    setShortcutStatus('');
+    renderShortcutList();
     shortcutReturnFocus = document.activeElement;
     shortcutOverlay.hidden = false;
     shortcutCloseBtn?.focus();
 }
 function closeShortcuts() {
     if (!shortcutOverlay || shortcutOverlay.hidden) return;
+    capturingShortcutAction = null;
+    setShortcutStatus('');
     shortcutOverlay.hidden = true;
     if (shortcutReturnFocus && shortcutReturnFocus.isConnected && typeof shortcutReturnFocus.focus === 'function') {
         shortcutReturnFocus.focus();
@@ -3927,6 +4027,29 @@ shortcutCloseBtn?.addEventListener('click', closeShortcuts);
 shortcutOverlay?.addEventListener('click', event => {
     if (event.target === shortcutOverlay) closeShortcuts();
 });
+shortcutList?.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest('.shortcut-key-button');
+    if (!button || !shortcutList.contains(button)) return;
+    beginShortcutCapture(button.dataset.shortcutAction);
+});
+shortcutResetBtn?.addEventListener('click', resetShortcutBindingsToDefaults);
+shortcutDoneBtn?.addEventListener('click', closeShortcuts);
+document.addEventListener('keydown', event => {
+    if (!capturingShortcutAction) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.isComposing) return;
+    if (event.key === 'Escape') {
+        capturingShortcutAction = null;
+        renderShortcutList();
+        setShortcutStatus('已取消修改。');
+        return;
+    }
+    const key = shortcutKeyFromEvent(event);
+    if (!key) return;
+    applyShortcutBinding(capturingShortcutAction, key);
+}, { capture: true });
 resumePauseBtn?.addEventListener('click', () => {
     if (pauseBtn && !pauseBtn.disabled) pauseBtn.click();
 });
@@ -3939,14 +4062,16 @@ document.addEventListener('keydown', event => {
     if (gameScreen.hidden || isEditableShortcutTarget(event.target)) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (!shortcutsEnabled) return;
-    if (event.key === '?') {
+    const key = shortcutKeyFromEvent(event);
+    if (!key) return;
+    if (event.repeat) return;
+    if (key === shortcutBindings.help) {
         event.preventDefault();
         toggleShortcuts();
         return;
     }
     if (shortcutOverlay && !shortcutOverlay.hidden) return;
-    if (event.repeat) return;
-    if (event.key === 'Escape') {
+    if (key === shortcutBindings.cancel) {
         event.preventDefault();
         if (selectedNodeId !== null) {
             selectedNodeId = null;
@@ -3960,15 +4085,14 @@ document.addEventListener('keydown', event => {
         }
         return;
     }
-    const key = event.key.toLowerCase();
-    if (key === 'p') { event.preventDefault(); triggerShortcutButton(pauseBtn); }
-    else if (key === 'e') { event.preventDefault(); triggerShortcutButton(endTurnBtn); }
-    else if (key === 'u') {
+    if (key === shortcutBindings.pause) { event.preventDefault(); triggerShortcutButton(pauseBtn); }
+    else if (key === shortcutBindings.endTurn) { event.preventDefault(); triggerShortcutButton(endTurnBtn); }
+    else if (key === shortcutBindings.undo) {
         event.preventDefault();
         if (!triggerShortcutButton(undoPlayerBtn)) showFeedback('当前无法悔棋。', 'warning', 1400);
-    } else if (key === 's') { event.preventDefault(); triggerShortcutButton(saveBtn); }
-    else if (key === 'r') { event.preventDefault(); triggerShortcutButton(restartBtn); }
-    else if (key === 'm') { event.preventDefault(); triggerShortcutButton(menuBtn); }
+    } else if (key === shortcutBindings.save) { event.preventDefault(); triggerShortcutButton(saveBtn); }
+    else if (key === shortcutBindings.restart) { event.preventDefault(); triggerShortcutButton(restartBtn); }
+    else if (key === shortcutBindings.menu) { event.preventDefault(); triggerShortcutButton(menuBtn); }
 });
 
 for (const button of [audioMuteBtn, replayAudioMuteBtn]) {

@@ -64,7 +64,7 @@ test('AI rejects an unsupported player side and invalid difficulty', () => {
     game.addNode(null, 0, 0, 1, 'red');
     assert.throws(() => new AIController('extreme', line, centers), /难度无效/);
     const ai = new AIController('hard', line, centers);
-    assert.throws(() => ai.getBestMove(snapshot(game, 1, 2), 'green'), /玩家阵营无效/);
+    assert.throws(() => ai.getBestMove(snapshot(game, 1, 2), 'yellow'), /玩家阵营无效/);
 });
 
 

@@ -48,6 +48,20 @@ test('unfrozen nodes keep their normal appearance without frost overlays', () =>
     assert.equal(arcs.length, 1, 'only the normal node circle is drawn');
 });
 
+test('nodes use each owner color instead of defaulting non-red players to blue', () => {
+    const { drawer, styleChanges } = createDrawer();
+    drawer.renderNodes([{
+        id: 1, x: 100, y: 100, owner: 'green',
+        parentId: null, isDestroyed: false, isFrozen: false
+    }]);
+    assert.ok(styleChanges.some(change =>
+        change.property === 'fillStyle' && change.value === '#38b26c'
+    ));
+    assert.equal(styleChanges.some(change =>
+        change.property === 'fillStyle' && change.value === '#4d79ff'
+    ), false);
+});
+
 test('each node frame clears stale pixels and restores the cached map before drawing', () => {
     const { drawer, calls } = createDrawer();
     drawer.renderMap([{
