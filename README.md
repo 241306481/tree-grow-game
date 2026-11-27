@@ -46,6 +46,7 @@
 - [AI 架构说明](./docs/architecture/AI-ARCHITECTURE.md)：当前 AI 决策管线、适配器接口、搜索边界与六档难度预算。
 - [交互式教程实现说明](./docs/systems/INTERACTIVE-TUTORIAL.md)：教程会话、教学流程与运行时隔离约束。
 - [历史文档归档索引](./docs/README.md)：说明当前文档与历史审计/验收材料的边界。
+- [扩展规则草案](./docs/design/EXPANDED-RULESET.md)：未实现的 2–∞ 人混战、随机无向图与临时组队设计，不代表当前规则。
 
 ## 游戏实现
 

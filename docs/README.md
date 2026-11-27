@@ -7,6 +7,10 @@ This directory separates current implementation guidance from historical enginee
 - [AI Architecture](./architecture/AI-ARCHITECTURE.md): current AI decision pipeline, adapter contract, search-engine boundary, and six difficulty budgets.
 - [Interactive Tutorial](./systems/INTERACTIVE-TUTORIAL.md): current tutorial flow, isolated runtime, and implementation constraints.
 
+## Design drafts
+
+- [Expanded Ruleset Draft](./design/EXPANDED-RULESET.md): unimplemented 2–∞ multiplayer, temporary-alliance, and random-graph rules; not the current playable ruleset.
+
 ## Historical archive
 
 The archive preserves records from completed development stages. These documents describe the code, assumptions, test results, and plans at the time they were written. They are retained for traceability and should not be treated as current implementation specifications without checking the current source code.
